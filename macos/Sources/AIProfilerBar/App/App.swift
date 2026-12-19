@@ -89,7 +89,7 @@ struct MenuBarLabel: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            Image(systemName: symbol)
+            icon
             if let text { Text(text).monospacedDigit() }
         }
         // The label is the one view that is always rendered, so this is where
@@ -105,11 +105,13 @@ struct MenuBarLabel: View {
         }
     }
 
-    private var symbol: String {
-        guard !failed, let snapshot else { return failed ? "exclamationmark.triangle" : "sparkle" }
-        if snapshot.waitingCount > 0 { return "hand.raised.fill" }
-        if snapshot.busyCount > 0 { return "sparkles" }
-        return "sparkle"
+    private var icon: Image {
+        switch MenuBarIcon.current(snapshot: snapshot, failed: failed) {
+        case .logo: Image(nsImage: MenuBarGlyph.logo)
+        case .logoBusy: Image(nsImage: MenuBarGlyph.busy)
+        case .waiting: Image(systemName: "hand.raised.fill")
+        case .failed: Image(systemName: "exclamationmark.triangle")
+        }
     }
 
     private var text: String? {

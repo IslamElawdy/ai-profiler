@@ -579,3 +579,18 @@ private func desktopRecords(_ records: [(dir: String, local: String, cli: String
     #expect(Format.promptLabel("<task-notification> <task-id>a95d3b3</task-id>") == PromptLabel(text: "[task-notification]", isMachine: true))
     #expect(Format.promptLabel("Add pagination to GET /products") == PromptLabel(text: "Add pagination to GET /products", isMachine: false))
 }
+
+@Test func menuBarIconFollowsTheSessions() throws {
+    func snapshot(_ state: String) throws -> LiveSnapshot {
+        let line = snapshotLine.replacingOccurrences(of: #""state":"waiting""#, with: #""state":"\#(state)""#)
+        guard case .snapshot(let snapshot) = try #require(LiveMessage.decode(Data(line.utf8))) else {
+            throw CocoaError(.coderReadCorrupt)
+        }
+        return snapshot
+    }
+    #expect(MenuBarIcon.current(snapshot: nil, failed: false) == .logo)
+    #expect(MenuBarIcon.current(snapshot: try snapshot("idle"), failed: false) == .logo)
+    #expect(MenuBarIcon.current(snapshot: try snapshot("busy"), failed: false) == .logoBusy)
+    #expect(MenuBarIcon.current(snapshot: try snapshot("waiting"), failed: false) == .waiting)
+    #expect(MenuBarIcon.current(snapshot: try snapshot("busy"), failed: true) == .failed)
+}
