@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Let the menu bar item show any combination of working sessions, today's tokens, today's cost, CPU and memory of the AI sessions, and the whole Mac's GPU, chosen with checkboxes in Settings.
+**Goal:** Let the menu bar item show any combination of working sessions, today's tokens, today's cost, and the CPU, memory and GPU of the AI sessions, chosen with checkboxes in Settings.
 
 **Architecture:** The text and the stored selection live in ProfilerBarCore as pure, unit-tested functions; the app target only reads settings, samples the GPU through IOKit and draws. CPU and memory sum the per-session figures the app already measures (`ProcessUsageSampler`, 0.4.1).
 
@@ -15,11 +15,11 @@
 - Fixed order: sessions, tokens, cost, CPU, memory, GPU; joined with ` · `.
 - CPU: 100% is one core (can exceed 100%), prefix `CPU `, whole percent: `CPU 146%`.
 - Memory: below 1 GB `850 MB`; from 1 GB one decimal below 10 GB `3.1 GB`; from 10 GB whole `12 GB` (1 GB = 1024 MB, the unit of `rssMb`).
-- GPU: `Device Utilization %` of the IOAccelerator, prefix `GPU `: `GPU 12%`.
-- CPU and memory sum only live sessions (`state.isLive`); none with a figure: the value is left out, never shown as 0.
+- GPU: GPU time of the AI sessions' process trees per interval, prefix `GPU `: `GPU 12%`.
+- CPU, memory and GPU sum only live sessions (`state.isLive`); none with a figure: the value is left out, never shown as 0.
 - Cost: shown only when the popover shows it (`today.costUsd != nil` or an estimate cost > 0), same figure and `≈` rule.
 - No box checked: icon only. Default and migration: `tokensAndCount` → sessions + tokens, `tokens` → tokens, `count` → sessions, `iconOnly` → none; missing or unknown → sessions + tokens.
-- Settings labels: "Working sessions", "Today's tokens", "Today's cost", "CPU (AI sessions)", "Memory (AI sessions)", "GPU (whole Mac)".
+- Settings labels: "Working sessions", "Today's tokens", "Today's cost", "CPU (AI sessions)", "Memory (AI sessions)", "GPU (AI sessions)".
 - Repo rules: `pnpm verify` before every commit; Conventional Commits in English; commit with `git -c core.fileMode=false` (exFAT drive: file modes are noise); end messages with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 
 ## Review Focus
@@ -27,8 +27,8 @@
 - The collector has not sent a snapshot yet: icon only, no crash (pinned in Task 1).
 - Live sessions on their first sample (`cpuPct == nil`) or only ended sessions: CPU and memory left out, not `CPU 0%` (Task 1).
 - A stored selection from another version with an unknown id, or an empty string: unknown ids ignored, empty means icon only (Task 1).
-- GPU statistics missing or without the key (Intel, a VM): GPU left out (Task 2).
-- GPU box unchecked: no IOKit sampling at all (Task 3, checked by reading the code path).
+- No GPU client or no `AppUsage` (Intel, a VM): the process counts 0 GPU time (Task 2).
+- GPU box unchecked: no IOKit GPU reading at all, and checking it causes no jump (Tasks 2 and 3).
 
 ---
 
@@ -83,27 +83,40 @@ Run: `pnpm macos:test` — Expected: all tests pass (52 existing + the new ones)
 
 ---
 
-### Task 2: Whole-Mac GPU utilization
+### Task 2: GPU time of the AI sessions
+
+> Revised after Task 1: GPU counts the AI sessions' process trees, not the whole Mac (see the spec's Decisions). The first draft of this task read the Mac-wide `Device Utilization %` and was discarded.
 
 **Files:**
-- Create: `macos/Sources/ProfilerBarCore/GPUUsage.swift`
-- Test: `macos/Tests/ProfilerBarCoreTests/MenuBarMetricsTests.swift`
+- Create: `macos/Sources/ProfilerBarCore/GPUTime.swift`
+- Modify: `macos/Sources/ProfilerBarCore/ProcessUsage.swift`, `macos/Sources/ProfilerBarCore/Protocol.swift`, `macos/Sources/ProfilerBarCore/MenuBarMetrics.swift`
+- Test: `macos/Tests/ProfilerBarCoreTests/ProcessUsageTests.swift`, `macos/Tests/ProfilerBarCoreTests/MenuBarMetricsTests.swift`
 
 **Interfaces:**
-- Produces: `public enum GPUUsage { static func utilization(from statistics: [String: Any]) -> Double?; static func current() -> Double? }`. `current()` reads `PerformanceStatistics` of the first `IOAccelerator` service (`IOServiceGetMatchingServices` + `IORegistryEntryCreateCFProperty`) and passes it to `utilization(from:)`; the highest value when there are several accelerators.
+- Produces:
+  - `public enum GPUTime { static func pid(fromCreator: String) -> Int32?; static func accumulatedNs(appUsage: [[String: Any]]) -> UInt64; static func byProcess() -> [Int32: UInt64] }` — `byProcess()` walks the children of every `IOAccelerator` and sums per pid.
+  - `ProcessCounters.gpuNs: UInt64?` (nil: not read), `init(cpuNs:footprintBytes:gpuNs: UInt64? = nil)`.
+  - `TreeUsage.gpuPct: Double?`, `init(cpuPct:memoryMb:gpuPct: Double? = nil)`; nil when no process of the tree had its GPU time read, or on the first sample.
+  - `SystemProcesses.counters(pid:gpuNs:)` passes the GPU time through.
+  - `LiveSession.gpuPct: Double?` (`public internal(set) var`, never on the wire), set by `withUsage`.
+  - `MenuBarText.make(snapshot:metrics:)` — the `gpuPct:` parameter is gone; GPU is the live sessions' sum like CPU, `GPU 12%`. Label `"GPU (AI sessions)"`.
 
 - [ ] **Step 1: Write the failing tests**
 
 ```swift
-@Test func readsDeviceUtilization()   // ["Device Utilization %": 15, "Renderer Utilization %": 9] → 15
-@Test func noUtilizationKeyIsUnreadable() // ["In use system memory": 1] → nil; [:] → nil
-@Test func clampsUtilization()        // ["Device Utilization %": 140] → 100
+@Test func gpuIsTheGpuTimeUsedBetweenTwoSamples() // two samples 2 s apart; the tree of 100 gains 0.5 s GPU → gpuPct 25.0
+@Test func gpuIsUnknownWhenItWasNotRead()        // counters without gpuNs → gpuPct nil, cpu still measured
+@Test func gpuStartsCountingWhenItIsFirstRead()  // first interval read without GPU, second with: gpuPct nil, no jump
+@Test func readsTheCreatorsPid()                 // "pid 2159, Claude" → 2159; "garbage" → nil
+@Test func sumsAProcessesGpuTime()               // [["accumulatedGPUTime": 5], ["accumulatedGPUTime": 7], ["API": "Metal"]] → 12
+// MenuBarMetricsTests: sessions carry gpuPct; the fixed-order test expects "… · GPU 12%" from 12.4 summed over live sessions;
+// leavesOutAnUnreadableGpu: live sessions without gpuPct → nil.
 ```
 
-- [ ] **Step 2: Run** `pnpm macos:test` — Expected: fails, `cannot find 'GPUUsage'`.
-- [ ] **Step 3: Implement** `GPUUsage` (accept `NSNumber`/`Int`/`Double` values; clamp to 0...100).
-- [ ] **Step 4: Run** `pnpm macos:test` — Expected: pass. Then check against the system: `ioreg -r -d 1 -c IOAccelerator | grep -o '"Device Utilization %"=[0-9]*'` and a throwaway `swiftc` program printing `GPUUsage.current()` agree within a few percent.
-- [ ] **Step 5: Commit** `feat(macos): read the Mac's GPU utilization`
+- [ ] **Step 2: Run** `pnpm macos:test` — Expected: compile errors for `GPUTime`, `gpuNs`, `gpuPct`.
+- [ ] **Step 3: Implement.** Reuse the CPU window rule for GPU time (rename `cpuNsInWindow` to `timeInWindow`).
+- [ ] **Step 4: Run** `pnpm macos:test` — Expected: pass. Then a throwaway `swiftc` program printing `GPUTime.byProcess()` lists the same pids as `ioreg -r -c IOAccelerator -l` user clients with `accumulatedGPUTime`.
+- [ ] **Step 5: Commit** `feat(macos): measure the GPU time of AI sessions`
 
 ---
 
@@ -112,13 +125,13 @@ Run: `pnpm macos:test` — Expected: all tests pass (52 existing + the new ones)
 **Files:**
 - Modify: `macos/Sources/AIProfilerBar/App/AppSettings.swift` — `SettingsKey.menuBarMetrics = "menuBarMetrics"`; in `registerDefaults()`, when no value is stored, write `MenuBarSelection.encode(MenuBarSelection.migrated(fromLegacyStyle: UserDefaults.standard.string(forKey: "menuBarStyle")))`.
 - Modify: `macos/Sources/AIProfilerBar/Settings/SettingsView.swift` — remove `MenuBarStyle`; in "Menu bar", one `Toggle` per `MenuBarMetric.allCases` bound through the stored string; caption: replace `pick "Icon only"` with `uncheck every value`.
-- Modify: `macos/Sources/AIProfilerBar/App/App.swift` — `MenuBarLabel` reads `@AppStorage(SettingsKey.menuBarMetrics)` and `store.gpuPct`; `MenuBarItem` gets its text from `MenuBarText.make`; delete `MenuBarItem.text(for:style:)`.
-- Modify: `macos/Sources/AIProfilerBar/Services/LiveStore.swift` — `private(set) var gpuPct: Double?`, set in `handle(.snapshot)` to `GPUUsage.current()` only when the stored selection contains `.gpu`, else nil.
-- Modify: `macos/Sources/AIProfilerBar/App/PreviewRenderer.swift` — use `MenuBarText.make(snapshot:metrics: MenuBarSelection.default, gpuPct: nil)`.
+- Modify: `macos/Sources/AIProfilerBar/App/App.swift` — `MenuBarLabel` reads `@AppStorage(SettingsKey.menuBarMetrics)`; `MenuBarItem` gets its text from `MenuBarText.make`; delete `MenuBarItem.text(for:style:)`.
+- Modify: `macos/Sources/AIProfilerBar/Services/LiveStore.swift` — in `measured()`, read `GPUTime.byProcess()` only when the stored selection contains `.gpu`, and pass each pid's time (0 when absent) to `SystemProcesses.counters(pid:gpuNs:)`; otherwise pass nil.
+- Modify: `macos/Sources/AIProfilerBar/App/PreviewRenderer.swift` — use `MenuBarText.make(snapshot:metrics: MenuBarSelection.default)`.
 - Modify: `README.md` — line ~351 `set **Show → Icon only**` → `uncheck every value under **Menu bar** in the app's settings`; one sentence in "Menu bar app (macOS)" listing the six values.
 
 **Interfaces:**
-- Consumes: Task 1 (`MenuBarMetric`, `MenuBarSelection`, `MenuBarText.make`), Task 2 (`GPUUsage.current()`).
+- Consumes: Task 1 (`MenuBarMetric`, `MenuBarSelection`), Task 2 (`GPUTime.byProcess()`, `SystemProcesses.counters(pid:gpuNs:)`, `MenuBarText.make(snapshot:metrics:)`).
 
 - [ ] **Step 1: Make the changes above.**
 - [ ] **Step 2: Build and test:** `pnpm macos:test` passes, and `cd macos && swift build --product AIProfilerBar` completes without errors.
