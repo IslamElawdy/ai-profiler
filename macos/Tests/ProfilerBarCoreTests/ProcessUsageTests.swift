@@ -196,3 +196,12 @@ private func twoSessions() -> Machine {
     let measured = snapshot.withUsage([100: TreeUsage(cpuPct: 1, memoryMb: 2, gpuPct: 7.5)])
     #expect(measured.sessions[0].gpuPct == 7.5)
 }
+
+@Test func marksASessionThatRunsInsideAnother() {
+    var sampler = ProcessUsageSampler()
+    // 101 is a session of its own, started from a tool command of session 100.
+    let usage = twoSessions().sample(&sampler, roots: [101, 100, 200], at: 1_000)
+    #expect(usage[101]?.insideAnotherSession == true)
+    #expect(usage[100]?.insideAnotherSession == false)
+    #expect(usage[200]?.insideAnotherSession == false)
+}

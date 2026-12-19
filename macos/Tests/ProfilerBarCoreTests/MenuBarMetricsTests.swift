@@ -65,6 +65,16 @@ private let all = Set(MenuBarMetric.allCases)
     #expect(MenuBarText.make(snapshot: snap, metrics: [.cpu]) == "CPU 30%")
 }
 
+@Test func countsANestedSessionOnceInTheTotals() throws {
+    var outer = try session("a", "busy", cpu: 150, rss: 3000, gpu: 20)
+    var inner = try session("b", "busy", cpu: 100, rss: 1000, gpu: 20)
+    outer.insideAnotherSession = false
+    inner.insideAnotherSession = true
+    let snap = try snapshot(sessions: [outer, inner])
+    // The outer tree already holds the inner session's processes.
+    #expect(MenuBarText.make(snapshot: snap, metrics: [.sessions, .cpu, .memory, .gpu]) == "2 · CPU 150% · 2.9 GB · GPU 20%")
+}
+
 @Test func leavesOutCostThePopoverWouldNotShow() throws {
     let snap = try snapshot(today: #"{"tokens":10,"sessions":1,"costUsd":null}"#, sessions: [])
     #expect(MenuBarText.make(snapshot: snap, metrics: [.cost]) == nil)

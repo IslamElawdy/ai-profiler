@@ -108,6 +108,10 @@ public struct LiveSession: Decodable, Equatable, Identifiable, Sendable {
     /// share of that interval. Never on the wire: only the app measures it,
     /// and only while the menu bar shows it.
     public internal(set) var gpuPct: Double?
+    /// True when the session runs inside another session's process tree, so
+    /// totals count its usage once, through the outer session. Nil until
+    /// measured.
+    public internal(set) var insideAnotherSession: Bool?
     public let activity: LiveActivity?
     public let burn: [Int]
     public let transcriptPath: String?

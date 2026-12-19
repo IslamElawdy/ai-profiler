@@ -43,11 +43,15 @@ public struct TreeUsage: Equatable, Sendable {
     /// GPU time over the same interval as a share of it; 100 is the GPU busy
     /// throughout. Nil on the first sample, and when the GPU was not read.
     public let gpuPct: Double?
+    /// This session's process runs inside another session's tree (a `claude`
+    /// started from a tool command): the outer tree already holds its usage.
+    public let insideAnotherSession: Bool
 
-    public init(cpuPct: Double?, memoryMb: Int, gpuPct: Double? = nil) {
+    public init(cpuPct: Double?, memoryMb: Int, gpuPct: Double? = nil, insideAnotherSession: Bool = false) {
         self.cpuPct = cpuPct
         self.memoryMb = memoryMb
         self.gpuPct = gpuPct
+        self.insideAnotherSession = insideAnotherSession
     }
 }
 
@@ -88,6 +92,7 @@ public struct ProcessUsageSampler: Sendable {
         let seconds = windowStart.map { now.timeIntervalSince($0) } ?? 0
         var seen: [Int32: Seen] = [:]
         var usage: [Int32: TreeUsage] = [:]
+        let rootSet = Set(roots)
 
         for root in roots where entries[root] != nil {
             var cpuNs: UInt64 = 0
@@ -129,13 +134,26 @@ public struct ProcessUsageSampler: Sendable {
             usage[root] = TreeUsage(
                 cpuPct: cpuPct,
                 memoryMb: Int((Double(footprint) / 1_048_576).rounded()),
-                gpuPct: gpuPct
+                gpuPct: gpuPct,
+                insideAnotherSession: Self.hasAncestor(of: root, in: rootSet, entries: entries)
             )
         }
 
         previous = seen
         previousAt = now
         return usage
+    }
+
+    /// Whether a parent, grandparent… of `pid` is one of `roots`.
+    private static func hasAncestor(of pid: Int32, in roots: Set<Int32>, entries: [Int32: ProcessEntry]) -> Bool {
+        var current = entries[pid]?.ppid
+        var steps = 0
+        while let ancestor = current, ancestor > 1, steps < entries.count {
+            if roots.contains(ancestor) { return true }
+            current = entries[ancestor]?.ppid
+            steps += 1
+        }
+        return false
     }
 
     /// Nanoseconds of work over an interval, in percent with one decimal.
@@ -235,6 +253,7 @@ extension LiveSnapshot {
             session.cpuPct = measured?.cpuPct
             session.rssMb = measured?.memoryMb
             session.gpuPct = measured?.gpuPct
+            session.insideAnotherSession = measured?.insideAnotherSession
             return session
         }
         return copy
