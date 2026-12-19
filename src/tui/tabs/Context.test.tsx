@@ -1,6 +1,6 @@
 import { render } from "ink-testing-library";
 import { createElement } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Profile } from "../../artifact/profile.js";
 import type { ContextPoint } from "../../metrics/context.js";
 import { setTerminalSize } from "../../../test/helpers/terminal.js";
@@ -102,7 +102,6 @@ function makeProfile(overrides: Partial<Profile> = {}): Profile {
 
 describe("ContextScreen", () => {
   it("context tab scrolls on a short terminal", async () => {
-    const tick = () => new Promise((resolve) => setTimeout(resolve, 20));
     const profile = makeProfile({
       context: {
         turns: Array.from({ length: 12 }, (_, i) => makePoint({ turnIndex: i, cacheReadTokens: 1000 * (i + 1) })),
@@ -110,14 +109,15 @@ describe("ContextScreen", () => {
     });
     const app = render(createElement(ContextScreen, { profile, nav: {} as never }));
     setTerminalSize(app.stdout, { rows: 16 });
-    await tick();
-    await tick();
-    expect(app.lastFrame()).toMatch(/↓ \d+ more/);
+    // Wait for the frames themselves, not a fixed time: the view measures its
+    // content in an effect, so the hint below it comes a render later.
+    await vi.waitFor(() => expect(app.lastFrame()).toMatch(/↓ \d+ more/));
     expect(app.lastFrame()).not.toContain("All tokens");
 
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 40 && !app.lastFrame()?.includes("All tokens"); i++) {
+      const before = app.lastFrame();
       app.stdin.write("\u001B[B");
-      await tick();
+      await vi.waitFor(() => expect(app.lastFrame()).not.toBe(before));
     }
     expect(app.lastFrame()).toContain("All tokens");
     expect(app.lastFrame()).not.toMatch(/↓ \d+ more/);
