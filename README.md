@@ -332,6 +332,40 @@ Notes and limits:
   no Node. Only building it does: Node >= 25.5 (for `node --build-sea`) and a Swift
   toolchain; the Command Line Tools are enough, Xcode is not required.
 
+### Release a notarized build
+
+A build that opens on any Mac with a double click is signed with a Developer ID and
+notarized by Apple. `macos/scripts/release-local.sh` does all of it on your own Mac, the
+same steps as the signed GitHub workflow: it builds and signs the app, notarizes and
+staples it, packs and signs the disk image, notarizes and staples that, then checks both
+the way a downloading Mac would.
+
+Set up once:
+
+1. Join the [Apple Developer Program](https://developer.apple.com/programs/) and create a
+   **Developer ID Application** certificate (Xcode → Settings → Accounts → Manage
+   Certificates). `security find-identity -v -p codesigning` shows its exact name.
+2. Create an App Store Connect API key (Users and Access → Integrations) and store it in
+   the keychain, so no script ever sees it:
+
+   ```sh
+   xcrun notarytool store-credentials ai-profiler --key AuthKey_XXXX.p8 --key-id XXXX --issuer XXXX
+   ```
+
+3. Put the official [nodejs.org](https://nodejs.org/) build of Node 25.5+ first on `PATH`;
+   Homebrew's `node` cannot build the collector's single executable.
+
+Then, from a clean commit:
+
+```sh
+SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" pnpm macos:release
+# → macos/build/AI-Profiler-App-macos-arm64.dmg (x64 on an Intel Mac)
+```
+
+`NOTARY_PROFILE` picks another keychain profile; `ALLOW_DIRTY=1` builds with uncommitted
+changes. Everything it can check up front (identity, keychain profile, Node, a clean
+tree) it checks before the build starts.
+
 ### The collector on its own
 
 ```sh

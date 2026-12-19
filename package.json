@@ -53,6 +53,7 @@
     "build:binary": "scripts/build-binary.sh",
     "macos:test": "macos/scripts/test.sh",
     "macos:build": "macos/scripts/bundle.sh",
+    "macos:release": "macos/scripts/release-local.sh",
     "prepublishOnly": "pnpm verify"
   },
   "dependencies": {
