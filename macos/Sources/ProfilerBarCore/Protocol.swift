@@ -99,8 +99,11 @@ public struct LiveSession: Decodable, Equatable, Identifiable, Sendable {
     public let contextTokens: Int?
     public let costUsd: Double?
     public let subagents: Int
-    public let cpuPct: Double?
-    public let rssMb: Int?
+    /// The collector sends `ps` figures; the app replaces them with its own
+    /// measurement (`ProcessUsageSampler`): average CPU since the last
+    /// snapshot, and memory as `phys_footprint` despite the wire name.
+    public internal(set) var cpuPct: Double?
+    public internal(set) var rssMb: Int?
     public let activity: LiveActivity?
     public let burn: [Int]
     public let transcriptPath: String?
@@ -136,7 +139,7 @@ public struct LiveSnapshot: Decodable, Equatable, Sendable {
     public let at: Double
     public let hooksInstalled: Bool
     public let today: LiveToday
-    public let sessions: [LiveSession]
+    public internal(set) var sessions: [LiveSession]
 
     public var busyCount: Int { sessions.filter { $0.state == .busy }.count }
     public var waitingCount: Int { sessions.filter { $0.state == .waiting }.count }

@@ -1,0 +1,206 @@
+import Darwin
+import Foundation
+
+/// One row of the system's process table: enough to build the session trees
+/// and to tell a reused pid from the process that had it before.
+public struct ProcessEntry: Equatable, Sendable {
+    public let pid: Int32
+    public let ppid: Int32
+    /// When the process started, in seconds since 1970.
+    public let startedAt: TimeInterval
+
+    public init(pid: Int32, ppid: Int32, startedAt: TimeInterval) {
+        self.pid = pid
+        self.ppid = ppid
+        self.startedAt = startedAt
+    }
+}
+
+/// What the kernel counts for one process.
+public struct ProcessCounters: Equatable, Sendable {
+    /// User plus system CPU time since the process started, in nanoseconds.
+    public var cpuNs: UInt64
+    /// `phys_footprint`: the memory Activity Monitor shows as "Memory".
+    public var footprintBytes: UInt64
+
+    public init(cpuNs: UInt64, footprintBytes: UInt64) {
+        self.cpuNs = cpuNs
+        self.footprintBytes = footprintBytes
+    }
+}
+
+/// A session's process and every descendant, measured together: MCP servers,
+/// Bash tool commands and the browsers a test run starts are its cost too.
+public struct TreeUsage: Equatable, Sendable {
+    /// Average CPU over the interval since the last sample; 100 is one core.
+    /// Nil on the first sample, when there is no interval yet.
+    public let cpuPct: Double?
+    public let memoryMb: Int
+
+    public init(cpuPct: Double?, memoryMb: Int) {
+        self.cpuPct = cpuPct
+        self.memoryMb = memoryMb
+    }
+}
+
+/// Measures session process trees straight from the kernel, replacing the
+/// collector's `ps` figures. `ps` reports resident size, which counts every
+/// shared page once per process and leaves out compressed memory — off from
+/// Activity Monitor by up to half in either direction — and a smoothed
+/// `%cpu` that runs high on a loaded machine. Here memory is
+/// `phys_footprint`, and CPU is the difference of the cumulative CPU time
+/// between two samples: the exact average over that interval.
+public struct ProcessUsageSampler: Sendable {
+    private struct Seen: Sendable {
+        let startedAt: TimeInterval
+        let cpuNs: UInt64
+    }
+
+    private var previous: [Int32: Seen] = [:]
+    private var previousAt: Date?
+
+    public init() {}
+
+    /// Usage of each root's tree, keyed by root pid. A root that is not in
+    /// `table` (the process has exited) gets no entry.
+    public mutating func sample(
+        roots: [Int32],
+        table: [ProcessEntry],
+        at now: Date,
+        counters: (Int32) -> ProcessCounters?
+    ) -> [Int32: TreeUsage] {
+        let entries = Dictionary(table.map { ($0.pid, $0) }, uniquingKeysWith: { first, _ in first })
+        var children: [Int32: [Int32]] = [:]
+        for entry in table where entry.ppid != entry.pid {
+            children[entry.ppid, default: []].append(entry.pid)
+        }
+
+        let windowStart = previousAt
+        let seconds = windowStart.map { now.timeIntervalSince($0) } ?? 0
+        var seen: [Int32: Seen] = [:]
+        var usage: [Int32: TreeUsage] = [:]
+
+        for root in roots where entries[root] != nil {
+            var cpuNs: UInt64 = 0
+            var footprint: UInt64 = 0
+            var stack = [root]
+            var visited: Set<Int32> = []
+            while let pid = stack.popLast() {
+                guard visited.insert(pid).inserted, let entry = entries[pid] else { continue }
+                stack.append(contentsOf: children[pid] ?? [])
+                guard let current = counters(pid) else { continue }
+                footprint += current.footprintBytes
+                seen[pid] = Seen(startedAt: entry.startedAt, cpuNs: current.cpuNs)
+                if let windowStart {
+                    cpuNs += Self.cpuNsInWindow(
+                        current: current.cpuNs,
+                        startedAt: entry.startedAt,
+                        previous: previous[pid].map { ($0.startedAt, $0.cpuNs) },
+                        windowStart: windowStart.timeIntervalSince1970
+                    ) ?? 0
+                }
+            }
+            let cpuPct = seconds > 0 ? (Double(cpuNs) / 1e9 / seconds * 1_000).rounded() / 10 : nil
+            usage[root] = TreeUsage(cpuPct: cpuPct, memoryMb: Int((Double(footprint) / 1_048_576).rounded()))
+        }
+
+        previous = seen
+        previousAt = now
+        return usage
+    }
+
+    /// The CPU time one process used inside the sampling window, in ns.
+    ///
+    /// - current: its cumulative CPU time now.
+    /// - startedAt: when this process started (seconds since 1970).
+    /// - previous: what the last sample saw under the same pid — its start
+    ///   time and cumulative CPU then — or nil if the last sample did not see it.
+    /// - windowStart: when the last sample was taken (seconds since 1970).
+    ///
+    /// Nil adds nothing to the tree's total: a process whose share of the
+    /// window is unknown (it ran before the window but the last sample did
+    /// not see it — unreadable then, or it just moved into this tree) is left
+    /// out for one interval and counted exactly from the next. Counting its
+    /// whole lifetime instead would put hours of an MCP server's CPU into one
+    /// second: a spike of thousands of percent that would also restart the
+    /// auto-release idle clock.
+    static func cpuNsInWindow(
+        current: UInt64,
+        startedAt: TimeInterval,
+        previous: (startedAt: TimeInterval, cpuNs: UInt64)?,
+        windowStart: TimeInterval
+    ) -> UInt64? {
+        // The same process as last time; a pid reused by a newer one has a later start.
+        if let previous, previous.startedAt == startedAt {
+            let (delta, wentBackwards) = current.subtractingReportingOverflow(previous.cpuNs)
+            return wentBackwards ? nil : delta
+        }
+        // Born inside the window: all of its CPU time was spent in it.
+        if startedAt >= windowStart { return current }
+        return nil
+    }
+}
+
+/// Reads the process table and per-process counters from the kernel.
+public enum SystemProcesses {
+    /// Every process on the machine, from one `sysctl` call.
+    public static func table() -> [ProcessEntry] {
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_ALL, 0]
+        var size = 0
+        guard sysctl(&mib, UInt32(mib.count), nil, &size, nil, 0) == 0, size > 0 else { return [] }
+        // Room for processes started between the two calls.
+        size += size / 8
+        var procs = [kinfo_proc](repeating: kinfo_proc(), count: size / MemoryLayout<kinfo_proc>.stride)
+        guard sysctl(&mib, UInt32(mib.count), &procs, &size, nil, 0) == 0 else { return [] }
+        return procs.prefix(size / MemoryLayout<kinfo_proc>.stride).map { proc in
+            let start = proc.kp_proc.p_un.__p_starttime
+            return ProcessEntry(
+                pid: proc.kp_proc.p_pid,
+                ppid: proc.kp_eproc.e_ppid,
+                startedAt: TimeInterval(start.tv_sec) + TimeInterval(start.tv_usec) / 1e6
+            )
+        }
+    }
+
+    /// CPU time and footprint of one process, or nil when it is gone or not
+    /// readable (another user's process).
+    public static func counters(pid: Int32) -> ProcessCounters? {
+        var info = rusage_info_v2()
+        let result = withUnsafeMutablePointer(to: &info) { pointer in
+            pointer.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
+                proc_pid_rusage(pid, RUSAGE_INFO_V2, $0)
+            }
+        }
+        guard result == 0 else { return nil }
+        // The CPU times are Mach ticks, not nanoseconds: 1:1 on Intel, but
+        // 125/3 ns per tick on Apple silicon.
+        let ticks = info.ri_user_time + info.ri_system_time
+        return ProcessCounters(
+            cpuNs: ticks.multipliedReportingOverflow(by: UInt64(timebase.numer)).partialValue / UInt64(timebase.denom),
+            footprintBytes: info.ri_phys_footprint
+        )
+    }
+
+    private static let timebase: mach_timebase_info_data_t = {
+        var info = mach_timebase_info_data_t()
+        mach_timebase_info(&info)
+        return info
+    }()
+}
+
+extension LiveSnapshot {
+    /// This snapshot with each live session's CPU and memory replaced by
+    /// `usage`, keyed by pid. A session with no measurement shows none, rather
+    /// than the collector's `ps` figures.
+    public func withUsage(_ usage: [Int32: TreeUsage]) -> LiveSnapshot {
+        var copy = self
+        copy.sessions = sessions.map { session in
+            var session = session
+            let measured = session.pid.flatMap { usage[Int32($0)] }
+            session.cpuPct = measured?.cpuPct
+            session.rssMb = measured?.memoryMb
+            return session
+        }
+        return copy
+    }
+}

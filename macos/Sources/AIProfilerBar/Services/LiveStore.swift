@@ -41,6 +41,7 @@ final class LiveStore {
     @ObservationIgnored private var watchedProfiles: [String: Int] = [:]
     @ObservationIgnored private var profileRequests: [String: (activityAt: Double, at: Date)] = [:]
     @ObservationIgnored private var autoReleaser = AutoReleaser()
+    @ObservationIgnored private var usageSampler = ProcessUsageSampler()
 
     /// One store per app. The AppKit delegate needs to reach it from outside
     /// the SwiftUI scene tree, to open the window on reopen and first launch.
@@ -237,7 +238,8 @@ final class LiveStore {
 
     private func handle(_ message: LiveMessage) {
         switch message {
-        case .snapshot(let next):
+        case .snapshot(let collected):
+            let next = measured(collected)
             notifier.compare(previous: snapshot, next: next)
             refreshWatchedProfiles(for: next)
             releaseIdleSessions(in: next)
@@ -254,6 +256,16 @@ final class LiveStore {
         case .error(let text):
             lastCollectorError = text
         }
+    }
+
+    /// The snapshot with CPU and memory measured here rather than by `ps`,
+    /// before anything — the auto-release threshold included — reads them.
+    private func measured(_ snapshot: LiveSnapshot) -> LiveSnapshot {
+        let roots = snapshot.sessions.compactMap { $0.state.isLive ? $0.pid.map(Int32.init) : nil }
+        let usage = usageSampler.sample(roots: roots, table: SystemProcesses.table(), at: Date()) {
+            SystemProcesses.counters(pid: $0)
+        }
+        return snapshot.withUsage(usage)
     }
 
     private func collectorExited(code: Int32, stderr: String) {
