@@ -262,8 +262,11 @@ final class LiveStore {
     /// before anything — the auto-release threshold included — reads them.
     private func measured(_ snapshot: LiveSnapshot) -> LiveSnapshot {
         let roots = snapshot.sessions.compactMap { $0.state.isLive ? $0.pid.map(Int32.init) : nil }
-        let usage = usageSampler.sample(roots: roots, table: SystemProcesses.table(), at: Date()) {
-            SystemProcesses.counters(pid: $0)
+        // GPU time is read only while the menu bar shows it; unread, the
+        // sampler reports it as unknown rather than as zero.
+        let gpu = AppSettings.menuBarMetrics.contains(.gpu) ? GPUTime.byProcess() : nil
+        let usage = usageSampler.sample(roots: roots, table: SystemProcesses.table(), at: Date()) { pid in
+            SystemProcesses.counters(pid: pid, gpuNs: gpu.map { $0[pid] ?? 0 })
         }
         return snapshot.withUsage(usage)
     }

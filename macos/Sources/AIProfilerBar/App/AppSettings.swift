@@ -10,6 +10,10 @@ enum SettingsKey {
     static let autoReleaseMinimumRssMb = "autoReleaseMinimumRssMb"
     static let autoReleaseScope = "autoReleaseScope"
     static let notifyAutoRelease = "notifyAutoRelease"
+    /// The values the menu bar shows, as `MenuBarSelection` stores them.
+    static let menuBarMetrics = "menuBarMetrics"
+    /// Older versions: one choice of four; read once to carry it over.
+    static let legacyMenuBarStyle = "menuBarStyle"
     /// Not a setting the user sees: `ReleaseHistory`, as JSON.
     static let releaseHistory = "releaseHistory"
 }
@@ -29,6 +33,16 @@ enum AppSettings {
             SettingsKey.autoReleaseScope: release.scope.rawValue,
             SettingsKey.notifyAutoRelease: true,
         ])
+        let defaults = UserDefaults.standard
+        if defaults.string(forKey: SettingsKey.menuBarMetrics) == nil {
+            let legacy = defaults.string(forKey: SettingsKey.legacyMenuBarStyle)
+            defaults.set(MenuBarSelection.encode(MenuBarSelection.migrated(fromLegacyStyle: legacy)), forKey: SettingsKey.menuBarMetrics)
+        }
+    }
+
+    /// What the menu bar shows, as Settings last stored it.
+    static var menuBarMetrics: Set<MenuBarMetric> {
+        MenuBarSelection.decode(UserDefaults.standard.string(forKey: SettingsKey.menuBarMetrics) ?? "")
     }
 }
 

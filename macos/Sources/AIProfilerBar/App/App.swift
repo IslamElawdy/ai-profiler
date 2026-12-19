@@ -84,13 +84,13 @@ private extension LiveStore.Status {
 struct MenuBarLabel: View {
     let snapshot: LiveSnapshot?
     let failed: Bool
-    @AppStorage("menuBarStyle") private var style = MenuBarStyle.tokensAndCount
+    @AppStorage(SettingsKey.menuBarMetrics) private var metrics = MenuBarSelection.encode(MenuBarSelection.default)
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         MenuBarItem(
             icon: MenuBarIcon.current(snapshot: snapshot, failed: failed),
-            text: MenuBarItem.text(for: snapshot, style: style)
+            text: MenuBarText.make(snapshot: snapshot, metrics: MenuBarSelection.decode(metrics))
         )
             // The label is the one view that is always rendered, so this is where
             // the store picks up SwiftUI's window opener for the AppKit delegate.
@@ -106,7 +106,7 @@ struct MenuBarLabel: View {
     }
 }
 
-/// What the menu bar shows: the icon and, by the chosen style, the numbers.
+/// What the menu bar shows: the icon and the values checked in Settings.
 /// Its own view so the README screenshots can draw the very same item.
 struct MenuBarItem: View {
     let icon: MenuBarIcon
@@ -125,18 +125,6 @@ struct MenuBarItem: View {
         case .logoBusy: Image(nsImage: MenuBarGlyph.busy).renderingMode(.template)
         case .waiting: Image(systemName: "hand.raised.fill")
         case .failed: Image(systemName: "exclamationmark.triangle")
-        }
-    }
-
-    static func text(for snapshot: LiveSnapshot?, style: MenuBarStyle) -> String? {
-        guard let snapshot else { return nil }
-        let working = snapshot.busyCount + snapshot.waitingCount
-        let tokens = snapshot.today.tokenLabel
-        switch style {
-        case .tokensAndCount: return working > 0 ? "\(working) · \(tokens)" : tokens
-        case .tokens: return tokens
-        case .count: return working > 0 ? "\(working)" : nil
-        case .iconOnly: return nil
         }
     }
 }

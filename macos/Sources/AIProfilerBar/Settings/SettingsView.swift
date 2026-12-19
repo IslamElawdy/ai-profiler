@@ -3,21 +3,6 @@ import ProfilerBarCore
 import ServiceManagement
 import SwiftUI
 
-enum MenuBarStyle: String, CaseIterable, Identifiable {
-    case tokensAndCount, tokens, count, iconOnly
-
-    var id: String { rawValue }
-
-    var label: String {
-        switch self {
-        case .tokensAndCount: "Working sessions + today's tokens"
-        case .tokens: "Today's tokens"
-        case .count: "Working sessions"
-        case .iconOnly: "Icon only"
-        }
-    }
-}
-
 extension AutoReleaser.Scope {
     var label: String {
         switch self {
@@ -28,7 +13,19 @@ extension AutoReleaser.Scope {
 }
 
 struct SettingsView: View {
-    @AppStorage("menuBarStyle") private var menuBarStyle = MenuBarStyle.tokensAndCount
+    /// One checkbox of "Menu bar": adds or removes its value from the stored set.
+    private func shows(_ metric: MenuBarMetric) -> Binding<Bool> {
+        Binding(
+            get: { MenuBarSelection.decode(menuBarMetrics).contains(metric) },
+            set: { on in
+                var metrics = MenuBarSelection.decode(menuBarMetrics)
+                if on { metrics.insert(metric) } else { metrics.remove(metric) }
+                menuBarMetrics = MenuBarSelection.encode(metrics)
+            }
+        )
+    }
+
+    @AppStorage(SettingsKey.menuBarMetrics) private var menuBarMetrics = MenuBarSelection.encode(MenuBarSelection.default)
     @AppStorage(SettingsKey.notifyFinished) private var notifyFinished = true
     @AppStorage(SettingsKey.notifyPermission) private var notifyPermission = true
     @AppStorage(SettingsKey.finishedThresholdSeconds) private var finishedThreshold = 60.0
@@ -102,11 +99,11 @@ struct SettingsView: View {
                 }
             }
             Section("Menu bar") {
-                Picker("Show", selection: $menuBarStyle) {
-                    ForEach(MenuBarStyle.allCases) { Text($0.label).tag($0) }
+                ForEach(MenuBarMetric.allCases) { metric in
+                    Toggle(metric.label, isOn: shows(metric))
                 }
                 Text("""
-                macOS hides menu bar items when the bar runs out of room, without saying so.                 If the icon is missing, pick "Icon only", quit another menu bar app, or open                 the session window with: open -a "AI Profiler"
+                macOS hides menu bar items when the bar runs out of room, without saying so.                 If the icon is missing, uncheck every value, quit another menu bar app, or open                 the session window with: open -a "AI Profiler"
                 """)
                 .font(.caption)
                 .foregroundStyle(.secondary)

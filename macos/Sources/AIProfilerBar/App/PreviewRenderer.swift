@@ -89,7 +89,7 @@ enum PreviewRenderer {
             Spacer()
             MenuBarItem(
                 icon: MenuBarIcon.current(snapshot: snapshot, failed: false),
-                text: MenuBarItem.text(for: snapshot, style: .tokensAndCount)
+                text: MenuBarText.make(snapshot: snapshot, metrics: MenuBarSelection.default)
             )
             .font(.system(size: 13))
             .padding(.horizontal, 8)
