@@ -53,6 +53,35 @@ describe("computeToolStats", () => {
     expect(bash?.pctOfSession).toBeCloseTo(0.6, 5);
   });
 
+  it("measures the share of the session in wall-clock time, so parallel calls never pass 100%", () => {
+    // Two Bash calls overlapping for 400ms, and a third running alongside both.
+    const stats = computeToolStats(
+      [
+        toolUse({ id: "1", name: "Bash", startedAt: "2026-01-01T00:00:00.000Z", durationMs: 600 }),
+        toolUse({ id: "2", name: "Bash", startedAt: "2026-01-01T00:00:00.200Z", durationMs: 600 }),
+        toolUse({ id: "3", name: "Bash", startedAt: "2026-01-01T00:00:00.100Z", durationMs: 300 }),
+      ],
+      1000,
+    );
+
+    const bash = stats.find((s) => s.name === "Bash");
+    expect(bash?.totalMs).toBe(1500);
+    expect(bash?.pctOfSession).toBeCloseTo(0.8, 5);
+  });
+
+  it("adds calls with no start time to the share as they cannot be placed", () => {
+    const stats = computeToolStats(
+      [
+        toolUse({ id: "1", name: "Bash", startedAt: "2026-01-01T00:00:00.000Z", durationMs: 400 }),
+        toolUse({ id: "2", name: "Bash", startedAt: "2026-01-01T00:00:00.100Z", durationMs: 100 }),
+        toolUse({ id: "3", name: "Bash", durationMs: 200 }),
+      ],
+      1000,
+    );
+
+    expect(stats.find((s) => s.name === "Bash")?.pctOfSession).toBeCloseTo(0.6, 5);
+  });
+
   it("counts unmatched tool_use events as unfinished without a duration", () => {
     const stats = computeToolStats(
       [

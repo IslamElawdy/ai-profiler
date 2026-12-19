@@ -1,5 +1,6 @@
 import type { ToolUseEvent } from "../model/events.js";
 import { computeBashCommandGroups, computeBashGroups, type BashGroupStat } from "./bash-groups.js";
+import { mergeIntervals, type Interval } from "./interval.js";
 import { median, percentile } from "./percentiles.js";
 
 export type ToolKind = "builtin" | "mcp" | "task";
@@ -24,6 +25,11 @@ export interface ToolStat {
   p90Ms: number;
   maxMs: number;
   unfinishedCount: number;
+  /**
+   * Share of the session's wall-clock time during which at least one call of
+   * this tool was running. Unlike `totalMs`, parallel calls count once, so
+   * this never passes 1 the way a sum of overlapping calls does.
+   */
   pctOfSession: number;
   callRefs: ToolCall[];
   /**
@@ -52,6 +58,23 @@ function classifyKind(name: string): { kind: ToolKind; mcpServer: string | undef
     return { kind: "mcp", mcpServer: server };
   }
   return { kind: "builtin", mcpServer: undefined };
+}
+
+/**
+ * How long at least one of `events` was running: overlapping calls (parallel
+ * or background Bash, concurrent subagents) count once (FR8). A call with no
+ * start time cannot be placed, so its duration is added on its own.
+ */
+function wallClockMs(events: ToolUseEvent[]): number {
+  const intervals: Interval[] = [];
+  let unplaced = 0;
+  for (const event of events) {
+    if (event.durationMs === null) continue;
+    const startMs = event.startedAt === null ? Number.NaN : Date.parse(event.startedAt);
+    if (Number.isNaN(startMs)) unplaced += event.durationMs;
+    else intervals.push({ startMs, endMs: startMs + event.durationMs });
+  }
+  return mergeIntervals(intervals).reduce((sum, i) => sum + i.endMs - i.startMs, unplaced);
 }
 
 function truncateInputPreview(input: unknown): string {
@@ -110,7 +133,7 @@ export function computeToolStats(toolUses: ToolUseEvent[], spanMs: number): Tool
       p90Ms,
       maxMs,
       unfinishedCount,
-      pctOfSession: spanMs > 0 ? totalMs / spanMs : 0,
+      pctOfSession: spanMs > 0 ? wallClockMs(events) / spanMs : 0,
       callRefs,
       ...(name === "Bash"
         ? { bashGroups: computeBashGroups(events), bashCommands: computeBashCommandGroups(events) }
