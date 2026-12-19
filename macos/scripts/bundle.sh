@@ -83,8 +83,13 @@ cat > "$APP/Contents/Info.plist" <<EOF
 </plist>
 EOF
 
-# External volumes can create AppleDouble metadata inside the generated app.
-find "$APP" -type f -name '._*' -delete
+# External volumes (exFAT, FAT) store extended attributes as AppleDouble
+# "._" files next to the file they belong to. Signing the collector writes
+# such a file, and signing the bundle would then seal it as a resource: every
+# copy of the app without it, the one in a disk image included, would fail
+# verification. So they go before each signature that seals the bundle.
+drop_appledouble() { find "$APP" -type f -name '._*' -delete; }
+drop_appledouble
 
 # Inside out: the embedded executable first, then the bundle that seals it.
 if [[ -n "${SIGN_IDENTITY:-}" ]]; then
@@ -92,11 +97,13 @@ if [[ -n "${SIGN_IDENTITY:-}" ]]; then
   # Hardened runtime and a secure timestamp are what notarization requires.
   codesign --force --timestamp --options runtime --sign "$SIGN_IDENTITY" \
     --entitlements "$MACOS_DIR/scripts/collector.entitlements" "$APP/Contents/Resources/aiprof-live"
+  drop_appledouble
   codesign --force --timestamp --options runtime --sign "$SIGN_IDENTITY" \
     --entitlements "$MACOS_DIR/scripts/app.entitlements" "$APP"
 else
   echo "› signing (ad hoc)"
   codesign --force --sign - "$APP/Contents/Resources/aiprof-live"
+  drop_appledouble
   codesign --force --sign - "$APP"
 fi
 
