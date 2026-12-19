@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/logo.png" width="128" height="128" alt="AI Profiler logo: a flame graph with a spark"></p>
+
 # ai-profiler
 
 Explore time, tool calls and token usage across AI sessions in a terminal or the [macOS menu bar](#menu-bar-app-macos). Profiling runs locally. No API key is required.
