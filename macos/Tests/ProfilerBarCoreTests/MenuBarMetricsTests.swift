@@ -3,17 +3,24 @@ import Testing
 @testable import ProfilerBarCore
 
 /// One session as the collector sends it; `cpu` and `rss` are the app's own measurements.
-private func session(_ id: String, _ state: String, cpu: Double? = nil, rss: Int? = nil) -> String {
+private func session(_ id: String, _ state: String, cpu: Double? = nil, rss: Int? = nil, gpu: Double? = nil) throws -> LiveSession {
     let cpuJSON = cpu.map { "\($0)" } ?? "null"
     let rssJSON = rss.map { "\($0)" } ?? "null"
-    return #"{"id":"\#(id)","title":null,"cwd":null,"source":"cli","state":"\#(state)","pid":null,"startedAt":null,"lastActivityAt":null,"model":null,"tokens":{"input":0,"output":0,"cacheRead":0,"cacheCreate":0},"tokensToday":0,"contextTokens":null,"costUsd":null,"subagents":0,"cpuPct":\#(cpuJSON),"rssMb":\#(rssJSON),"activity":null,"burn":[],"transcriptPath":null}"#
-}
-
-private func snapshot(today: String = #"{"tokens":0,"sessions":0}"#, sessions: [String]) throws -> LiveSnapshot {
-    let line = #"{"v":1,"type":"snapshot","at":1,"hooksInstalled":true,"today":\#(today),"sessions":[\#(sessions.joined(separator: ","))]}"#
+    let line = #"{"v":1,"type":"snapshot","at":1,"hooksInstalled":true,"today":{"tokens":0,"sessions":0},"sessions":[{"id":"\#(id)","title":null,"cwd":null,"source":"cli","state":"\#(state)","pid":null,"startedAt":null,"lastActivityAt":null,"model":null,"tokens":{"input":0,"output":0,"cacheRead":0,"cacheCreate":0},"tokensToday":0,"contextTokens":null,"costUsd":null,"subagents":0,"cpuPct":\#(cpuJSON),"rssMb":\#(rssJSON),"activity":null,"burn":[],"transcriptPath":null}]}"#
     guard case .snapshot(let snapshot) = try #require(LiveMessage.decode(Data(line.utf8))) else {
         throw CocoaError(.coderReadCorrupt)
     }
+    var session = snapshot.sessions[0]
+    session.gpuPct = gpu
+    return session
+}
+
+private func snapshot(today: String = #"{"tokens":0,"sessions":0}"#, sessions: [LiveSession]) throws -> LiveSnapshot {
+    let line = #"{"v":1,"type":"snapshot","at":1,"hooksInstalled":true,"today":\#(today),"sessions":[]}"#
+    guard case .snapshot(var snapshot) = try #require(LiveMessage.decode(Data(line.utf8))) else {
+        throw CocoaError(.coderReadCorrupt)
+    }
+    snapshot.sessions = sessions
     return snapshot
 }
 
@@ -23,48 +30,49 @@ private let all = Set(MenuBarMetric.allCases)
     let snap = try snapshot(
         today: #"{"tokens":1234567,"sessions":3,"costUsd":0.5}"#,
         sessions: [
-            session("a", "busy", cpu: 100, rss: 2048),
-            session("b", "waiting", cpu: 46, rss: 1127),
-            session("c", "idle"),
+            try session("a", "busy", cpu: 100, rss: 2048, gpu: 12.0),
+            try session("b", "waiting", cpu: 46, rss: 1127, gpu: 0.4),
+            try session("c", "idle"),
+            try session("d", "ended", gpu: 80),
         ]
     )
-    #expect(MenuBarText.make(snapshot: snap, metrics: all, gpuPct: 12.4)
+    #expect(MenuBarText.make(snapshot: snap, metrics: all)
         == "2 · 1.2M · $0.50 · CPU 146% · 3.1 GB · GPU 12%")
 }
 
 @Test func nothingCheckedIsIconOnly() throws {
-    let snap = try snapshot(sessions: [session("a", "busy", cpu: 10, rss: 100)])
-    #expect(MenuBarText.make(snapshot: snap, metrics: [], gpuPct: 50) == nil)
+    let snap = try snapshot(sessions: [session("a", "busy", cpu: 10, rss: 100, gpu: 5)])
+    #expect(MenuBarText.make(snapshot: snap, metrics: []) == nil)
 }
 
 @Test func noSnapshotIsIconOnly() {
-    #expect(MenuBarText.make(snapshot: nil, metrics: all, gpuPct: 50) == nil)
+    #expect(MenuBarText.make(snapshot: nil, metrics: all) == nil)
 }
 
 @Test func leavesOutCpuAndMemoryWithoutLiveFigures() throws {
     let snap = try snapshot(sessions: [
-        session("a", "idle"),
-        session("b", "ended", cpu: 50, rss: 900),
+        try session("a", "idle"),
+        try session("b", "ended", cpu: 50, rss: 900, gpu: 30),
     ])
-    #expect(MenuBarText.make(snapshot: snap, metrics: [.cpu, .memory], gpuPct: nil) == nil)
+    #expect(MenuBarText.make(snapshot: snap, metrics: [.cpu, .memory, .gpu]) == nil)
 }
 
 @Test func sumsOnlyTheSessionsThatHaveAFigure() throws {
     let snap = try snapshot(sessions: [
-        session("a", "idle", cpu: 30),
-        session("b", "busy"),
+        try session("a", "idle", cpu: 30),
+        try session("b", "busy"),
     ])
-    #expect(MenuBarText.make(snapshot: snap, metrics: [.cpu], gpuPct: nil) == "CPU 30%")
+    #expect(MenuBarText.make(snapshot: snap, metrics: [.cpu]) == "CPU 30%")
 }
 
 @Test func leavesOutCostThePopoverWouldNotShow() throws {
     let snap = try snapshot(today: #"{"tokens":10,"sessions":1,"costUsd":null}"#, sessions: [])
-    #expect(MenuBarText.make(snapshot: snap, metrics: [.cost], gpuPct: nil) == nil)
+    #expect(MenuBarText.make(snapshot: snap, metrics: [.cost]) == nil)
 }
 
 @Test func leavesOutAnUnreadableGpu() throws {
-    let snap = try snapshot(sessions: [])
-    #expect(MenuBarText.make(snapshot: snap, metrics: [.gpu], gpuPct: nil) == nil)
+    let snap = try snapshot(sessions: [session("a", "busy", cpu: 10)])
+    #expect(MenuBarText.make(snapshot: snap, metrics: [.gpu]) == nil)
 }
 
 @Test func formatsMemory() {
@@ -88,4 +96,14 @@ private let all = Set(MenuBarMetric.allCases)
     #expect(MenuBarSelection.migrated(fromLegacyStyle: "iconOnly") == [])
     #expect(MenuBarSelection.migrated(fromLegacyStyle: nil) == MenuBarSelection.default)
     #expect(MenuBarSelection.migrated(fromLegacyStyle: "garbage") == MenuBarSelection.default)
+}
+
+@Test func readsTheCreatorsPid() {
+    #expect(GPUTime.pid(fromCreator: "pid 2159, Claude") == 2159)
+    #expect(GPUTime.pid(fromCreator: "garbage") == nil)
+}
+
+@Test func sumsAProcessesGpuTime() {
+    let usage: [[String: Any]] = [["accumulatedGPUTime": 5], ["accumulatedGPUTime": 7], ["API": "Metal"]]
+    #expect(GPUTime.accumulatedNs(appUsage: usage) == 12)
 }

@@ -13,7 +13,7 @@ public enum MenuBarMetric: String, CaseIterable, Identifiable, Sendable {
         case .cost: "Today's cost"
         case .cpu: "CPU (AI sessions)"
         case .memory: "Memory (AI sessions)"
-        case .gpu: "GPU (whole Mac)"
+        case .gpu: "GPU (AI sessions)"
         }
     }
 }
@@ -49,15 +49,15 @@ public enum MenuBarText {
     /// The checked values in their fixed order, joined with " · ". A value with
     /// nothing honest to show is left out rather than shown as zero; nil when
     /// nothing is left, so the item is the icon alone.
-    public static func make(snapshot: LiveSnapshot?, metrics: Set<MenuBarMetric>, gpuPct: Double?) -> String? {
+    public static func make(snapshot: LiveSnapshot?, metrics: Set<MenuBarMetric>) -> String? {
         guard let snapshot else { return nil }
         let parts = MenuBarMetric.allCases
             .filter(metrics.contains)
-            .compactMap { value(of: $0, in: snapshot, gpuPct: gpuPct) }
+            .compactMap { value(of: $0, in: snapshot) }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
-    private static func value(of metric: MenuBarMetric, in snapshot: LiveSnapshot, gpuPct: Double?) -> String? {
+    private static func value(of metric: MenuBarMetric, in snapshot: LiveSnapshot) -> String? {
         switch metric {
         case .sessions:
             let working = snapshot.busyCount + snapshot.waitingCount
@@ -71,7 +71,7 @@ public enum MenuBarText {
         case .memory:
             return liveSum(snapshot) { $0.rssMb.map(Double.init) }.map { Format.memory(mb: Int($0)) }
         case .gpu:
-            return gpuPct.map { "GPU \(Int($0.rounded()))%" }
+            return liveSum(snapshot, \.gpuPct).map { "GPU \(Int($0.rounded()))%" }
         }
     }
 

@@ -22,10 +22,14 @@ public struct ProcessCounters: Equatable, Sendable {
     public var cpuNs: UInt64
     /// `phys_footprint`: the memory Activity Monitor shows as "Memory".
     public var footprintBytes: UInt64
+    /// GPU time since the process opened the GPU, in nanoseconds; 0 for a
+    /// process that never did, nil when the GPU was not read.
+    public var gpuNs: UInt64?
 
-    public init(cpuNs: UInt64, footprintBytes: UInt64) {
+    public init(cpuNs: UInt64, footprintBytes: UInt64, gpuNs: UInt64? = nil) {
         self.cpuNs = cpuNs
         self.footprintBytes = footprintBytes
+        self.gpuNs = gpuNs
     }
 }
 
@@ -36,10 +40,14 @@ public struct TreeUsage: Equatable, Sendable {
     /// Nil on the first sample, when there is no interval yet.
     public let cpuPct: Double?
     public let memoryMb: Int
+    /// GPU time over the same interval as a share of it; 100 is the GPU busy
+    /// throughout. Nil on the first sample, and when the GPU was not read.
+    public let gpuPct: Double?
 
-    public init(cpuPct: Double?, memoryMb: Int) {
+    public init(cpuPct: Double?, memoryMb: Int, gpuPct: Double? = nil) {
         self.cpuPct = cpuPct
         self.memoryMb = memoryMb
+        self.gpuPct = gpuPct
     }
 }
 
@@ -54,6 +62,7 @@ public struct ProcessUsageSampler: Sendable {
     private struct Seen: Sendable {
         let startedAt: TimeInterval
         let cpuNs: UInt64
+        let gpuNs: UInt64?
     }
 
     private var previous: [Int32: Seen] = [:]
@@ -82,6 +91,8 @@ public struct ProcessUsageSampler: Sendable {
 
         for root in roots where entries[root] != nil {
             var cpuNs: UInt64 = 0
+            var gpuNs: UInt64 = 0
+            var gpuKnown = false
             var footprint: UInt64 = 0
             var stack = [root]
             var visited: Set<Int32> = []
@@ -90,18 +101,36 @@ public struct ProcessUsageSampler: Sendable {
                 stack.append(contentsOf: children[pid] ?? [])
                 guard let current = counters(pid) else { continue }
                 footprint += current.footprintBytes
-                seen[pid] = Seen(startedAt: entry.startedAt, cpuNs: current.cpuNs)
-                if let windowStart {
-                    cpuNs += Self.cpuNsInWindow(
-                        current: current.cpuNs,
-                        startedAt: entry.startedAt,
-                        previous: previous[pid].map { ($0.startedAt, $0.cpuNs) },
-                        windowStart: windowStart.timeIntervalSince1970
-                    ) ?? 0
+                seen[pid] = Seen(startedAt: entry.startedAt, cpuNs: current.cpuNs, gpuNs: current.gpuNs)
+                guard let windowStart else { continue }
+                let before = previous[pid]
+                cpuNs += Self.timeInWindow(
+                    current: current.cpuNs,
+                    startedAt: entry.startedAt,
+                    previous: before.map { ($0.startedAt, $0.cpuNs) },
+                    windowStart: windowStart.timeIntervalSince1970
+                ) ?? 0
+                // Seen last time without its GPU read (the GPU box was just
+                // checked): unknown for this interval, like a process the last
+                // sample did not see. Its whole GPU time would be a spike.
+                if let currentGpu = current.gpuNs, before?.gpuNs != nil || before == nil,
+                   let used = Self.timeInWindow(
+                       current: currentGpu,
+                       startedAt: entry.startedAt,
+                       previous: before.flatMap { seen in seen.gpuNs.map { (seen.startedAt, $0) } },
+                       windowStart: windowStart.timeIntervalSince1970
+                   ) {
+                    gpuNs += used
+                    gpuKnown = true
                 }
             }
-            let cpuPct = seconds > 0 ? (Double(cpuNs) / 1e9 / seconds * 1_000).rounded() / 10 : nil
-            usage[root] = TreeUsage(cpuPct: cpuPct, memoryMb: Int((Double(footprint) / 1_048_576).rounded()))
+            let cpuPct = seconds > 0 ? Self.percent(cpuNs, of: seconds) : nil
+            let gpuPct = seconds > 0 && gpuKnown ? Self.percent(gpuNs, of: seconds) : nil
+            usage[root] = TreeUsage(
+                cpuPct: cpuPct,
+                memoryMb: Int((Double(footprint) / 1_048_576).rounded()),
+                gpuPct: gpuPct
+            )
         }
 
         previous = seen
@@ -109,7 +138,12 @@ public struct ProcessUsageSampler: Sendable {
         return usage
     }
 
-    /// The CPU time one process used inside the sampling window, in ns.
+    /// Nanoseconds of work over an interval, in percent with one decimal.
+    private static func percent(_ ns: UInt64, of seconds: TimeInterval) -> Double {
+        (Double(ns) / 1e9 / seconds * 1_000).rounded() / 10
+    }
+
+    /// The CPU (or GPU) time one process used inside the sampling window, in ns.
     ///
     /// - current: its cumulative CPU time now.
     /// - startedAt: when this process started (seconds since 1970).
@@ -124,7 +158,7 @@ public struct ProcessUsageSampler: Sendable {
     /// whole lifetime instead would put hours of an MCP server's CPU into one
     /// second: a spike of thousands of percent that would also restart the
     /// auto-release idle clock.
-    static func cpuNsInWindow(
+    static func timeInWindow(
         current: UInt64,
         startedAt: TimeInterval,
         previous: (startedAt: TimeInterval, cpuNs: UInt64)?,
@@ -164,7 +198,7 @@ public enum SystemProcesses {
 
     /// CPU time and footprint of one process, or nil when it is gone or not
     /// readable (another user's process).
-    public static func counters(pid: Int32) -> ProcessCounters? {
+    public static func counters(pid: Int32, gpuNs: UInt64? = nil) -> ProcessCounters? {
         var info = rusage_info_v2()
         let result = withUnsafeMutablePointer(to: &info) { pointer in
             pointer.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
@@ -177,7 +211,8 @@ public enum SystemProcesses {
         let ticks = info.ri_user_time + info.ri_system_time
         return ProcessCounters(
             cpuNs: ticks.multipliedReportingOverflow(by: UInt64(timebase.numer)).partialValue / UInt64(timebase.denom),
-            footprintBytes: info.ri_phys_footprint
+            footprintBytes: info.ri_phys_footprint,
+            gpuNs: gpuNs
         )
     }
 
@@ -199,6 +234,7 @@ extension LiveSnapshot {
             let measured = session.pid.flatMap { usage[Int32($0)] }
             session.cpuPct = measured?.cpuPct
             session.rssMb = measured?.memoryMb
+            session.gpuPct = measured?.gpuPct
             return session
         }
         return copy

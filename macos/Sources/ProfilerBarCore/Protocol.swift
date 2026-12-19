@@ -104,6 +104,10 @@ public struct LiveSession: Decodable, Equatable, Identifiable, Sendable {
     /// snapshot, and memory as `phys_footprint` despite the wire name.
     public internal(set) var cpuPct: Double?
     public internal(set) var rssMb: Int?
+    /// GPU time of the session's process tree since the last snapshot, as a
+    /// share of that interval. Never on the wire: only the app measures it,
+    /// and only while the menu bar shows it.
+    public internal(set) var gpuPct: Double?
     public let activity: LiveActivity?
     public let burn: [Int]
     public let transcriptPath: String?

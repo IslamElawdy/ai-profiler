@@ -145,3 +145,54 @@ private func twoSessions() -> Machine {
     #expect(measured.sessions[0].cpuPct == nil)
     #expect(measured.sessions[0].rssMb == nil)
 }
+
+@Test func gpuIsTheGpuTimeUsedBetweenTwoSamples() {
+    var sampler = ProcessUsageSampler()
+    var machine = twoSessions()
+    for pid in machine.counters.keys { machine.counters[pid]?.gpuNs = 0 }
+    machine.counters[101]?.gpuNs = 3 * second
+    _ = machine.sample(&sampler, roots: [100], at: 1_000)
+
+    // A browser the session started (101) rendered for half a second of the two.
+    machine.counters[101]?.gpuNs! += second / 2
+    let usage = machine.sample(&sampler, roots: [100], at: 1_002)
+
+    #expect(usage[100]?.gpuPct == 25.0)
+}
+
+@Test func gpuIsUnknownWhenItWasNotRead() {
+    var sampler = ProcessUsageSampler()
+    var machine = twoSessions()
+    _ = machine.sample(&sampler, roots: [100], at: 1_000)
+    machine.counters[100]?.cpuNs += second
+    let usage = machine.sample(&sampler, roots: [100], at: 1_002)
+
+    #expect(usage[100]?.cpuPct == 50.0)
+    #expect(usage[100]?.gpuPct == nil)
+}
+
+@Test func gpuStartsCountingWhenItIsFirstRead() {
+    var sampler = ProcessUsageSampler()
+    var machine = twoSessions()
+    _ = machine.sample(&sampler, roots: [100], at: 1_000)
+
+    // The GPU box was just checked: hours of GPU time must not land in one interval.
+    for pid in machine.counters.keys { machine.counters[pid]?.gpuNs = 3_600 * second }
+    let first = machine.sample(&sampler, roots: [100], at: 1_002)
+    #expect(first[100]?.gpuPct == nil)
+
+    machine.counters[100]?.gpuNs! += second
+    let next = machine.sample(&sampler, roots: [100], at: 1_004)
+    #expect(next[100]?.gpuPct == 50.0)
+}
+
+@Test func carriesTheGpuIntoTheSnapshot() throws {
+    let line = #"{"v":1,"type":"snapshot","at":1,"hooksInstalled":true,"today":{"tokens":0,"sessions":1},"sessions":[{"id":"a","title":null,"cwd":null,"source":"cli","state":"idle","pid":100,"startedAt":null,"lastActivityAt":null,"model":null,"tokens":{"input":0,"output":0,"cacheRead":0,"cacheCreate":0},"tokensToday":0,"contextTokens":null,"costUsd":null,"subagents":0,"cpuPct":null,"rssMb":null,"activity":null,"burn":[],"transcriptPath":null}]}"#
+    guard case .snapshot(let snapshot) = try #require(LiveMessage.decode(Data(line.utf8))) else {
+        Issue.record("expected a snapshot")
+        return
+    }
+    #expect(snapshot.sessions[0].gpuPct == nil)
+    let measured = snapshot.withUsage([100: TreeUsage(cpuPct: 1, memoryMb: 2, gpuPct: 7.5)])
+    #expect(measured.sessions[0].gpuPct == 7.5)
+}
