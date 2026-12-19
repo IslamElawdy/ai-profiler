@@ -23,6 +23,11 @@ user's correction during implementation).
 
 ## Non-goals
 
+- Measuring Codex sessions: the collector knows no process for them (no
+  pid in their session files), so CPU, memory and GPU cover Claude Code
+  sessions only, and the Settings labels say so. Finding Codex's
+  processes is a follow-up.
+
 - Mac-wide CPU, memory or GPU: Activity Monitor already shows them, and
   they say nothing about the AI work.
 - Reordering the values, or colours and thresholds.

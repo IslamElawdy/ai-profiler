@@ -263,8 +263,9 @@ open "macos/build/AI Profiler.app"
 
 The menu bar shows how many sessions are working and today's token total. In Settings,
 **Menu bar** chooses which values it shows: working sessions, today's tokens, today's cost,
-and the CPU, memory and GPU of the AI sessions (each session's whole process tree, so a
-browser a session starts for tests counts too). The popover
+and the CPU, memory and GPU of the Claude Code sessions (each session's whole process tree,
+so a browser a session starts for tests counts too). Codex sessions are not in these three
+yet: their files name no process to measure. The popover
 lists each session with its source, state, model, context size, tokens, CPU and memory,
 plus a tokens-per-minute sparkline and — with hooks installed — the tool running right
 now. Optional notifications fire when Claude finishes a long run or waits for approval.

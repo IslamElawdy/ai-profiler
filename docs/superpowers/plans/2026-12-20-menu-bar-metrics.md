@@ -19,7 +19,7 @@
 - CPU, memory and GPU sum only live sessions (`state.isLive`); none with a figure: the value is left out, never shown as 0.
 - Cost: shown only when the popover shows it (`today.costUsd != nil` or an estimate cost > 0), same figure and `≈` rule.
 - No box checked: icon only. Default and migration: `tokensAndCount` → sessions + tokens, `tokens` → tokens, `count` → sessions, `iconOnly` → none; missing or unknown → sessions + tokens.
-- Settings labels: "Working sessions", "Today's tokens", "Today's cost", "CPU (AI sessions)", "Memory (AI sessions)", "GPU (AI sessions)".
+- Settings labels: "Working sessions", "Today's tokens", "Today's cost", "CPU (Claude Code sessions)", "Memory (Claude Code sessions)", "GPU (Claude Code sessions)" (renamed from "(AI sessions)" after the final review: Codex sessions have no pid, so they are not measured).
 - Repo rules: `pnpm verify` before every commit; Conventional Commits in English; commit with `git -c core.fileMode=false` (exFAT drive: file modes are noise); end messages with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 
 ## Review Focus
