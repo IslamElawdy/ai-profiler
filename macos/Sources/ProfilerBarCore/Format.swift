@@ -22,6 +22,15 @@ public enum Format {
         }
     }
 
+    /// Megabytes as the menu bar shows them: 850 → "850 MB", 3_174 → "3.1 GB",
+    /// 12_288 → "12 GB" (1 GB = 1024 MB). One decimal only below 10 GB, where
+    /// it still says something.
+    public static func memory(mb: Int) -> String {
+        guard mb >= 1024 else { return "\(mb) MB" }
+        let gb = Double(mb) / 1024
+        return gb < 9.95 ? String(format: "%.1f GB", gb) : "\(Int(gb.rounded())) GB"
+    }
+
     /// 42 → "42s", 185 → "3m", 3_900 → "1h 5m", 140_520 → "1d 15h".
     public static func duration(seconds: Double) -> String {
         let total = max(0, Int(seconds))
