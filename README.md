@@ -240,18 +240,25 @@ lists each session with its source, state, model, context size, tokens, CPU and 
 plus a tokens-per-minute sparkline and — with hooks installed — the tool running right
 now. Optional notifications fire when Claude finishes a long run or waits for approval.
 
-Each running session has two buttons:
+Sessions are grouped: **Needs you** (with hooks installed) holds the ones waiting for
+your approval, with an orange line naming the tool and how long it has waited; then
+**Running**, and **Earlier today**, which folds away.
+
+Each running session has a **Go to Chat** button and a `⋯` menu; right-clicking the row
+opens the same menu.
 
 - **Go to Chat** brings that chat forward wherever it lives. The app walks up from the
   session's process to the app that runs it: in VS Code (or Cursor, Windsurf) it opens the
   session's tab through the Claude Code extension, in Claude Desktop it opens the Code
   session, in Terminal or iTerm2 it selects the tab the session writes to (macOS asks once
   for permission to control it), and any other terminal is brought to the front. On an
-  ended session the same item, in the right-click menu, resumes it instead.
-- **Free *N* MB** quits the session's Claude Code process so macOS gets its memory back.
-  The chat itself stays on disk; right click → **Copy Resume Command** gives
-  `claude --resume <id>` to pick it up later. Before signalling, the app checks that the
-  pid still belongs to that session, so a recycled pid is never touched.
+  ended session the `⋯` menu offers **Resume Chat** instead.
+- The `⋯` menu also opens the session in the profiler, reveals its transcript, and copies
+  its id or `claude --resume <id>`.
+- **Free *N* MB…**, last in the menu, quits the session's Claude Code process so macOS gets
+  its memory back, after asking. The chat itself stays on disk; **Copy Resume Command**
+  picks it up later. Before signalling, the app checks that the pid still belongs to that
+  session, so a recycled pid is never touched.
 
 Settings → **Memory** can do the same on its own: **Free idle sessions automatically**
 frees a session once it has sat idle past a threshold you pick and holds at least the
@@ -266,12 +273,14 @@ Click a session and you get **everything the terminal UI has**, for that session
 to date as it runs — the app asks the collector for the same profile artifact the CLI
 builds, so no metric is computed twice. The tabs are [the same seven](#screens), in the
 same order, showing the same figures; only the input differs, since a window can offer a
-column header to sort by and a terminal cannot:
+column header to sort by and a terminal cannot. The window's toolbar holds ⟳ to rebuild
+the profile, ⓘ for the session's details (id, project path, branch, start time, turns
+and requests), **Go to Chat** and the same `⋯` menu:
 
 | Tab | In the app |
 | --- | --- |
 | Overview | The split bar, with clickable Model and Tools buckets and a toggle for stalled time; resumes; your prompts; the unaccounted causes; the heaviest tools; the token mix |
-| Tools | The full table, sortable by any column and filterable, with the selected tool's calls, its Bash lenses, and a call's own detail |
+| Tools | The full table, sortable by any column and filterable, its columns hidden or shown from the header's right-click menu; beside it, in a pane you can widen, the selected tool's calls, its Bash lenses, and a call's own detail |
 | Model | Five views of the Model bucket: the token split (by type), the time by cause, by model and by effort, and one row per request — click one for its full detail |
 | Timeline | One row per turn, with its span and its model/tool split; click a turn for its whole prompt and its events |
 | Context | Context and output per request as charts, with min/max/final and the session totals |
