@@ -108,8 +108,15 @@ export interface InterruptionEvent {
 export interface CompactionEvent {
   type: "compaction";
   uuid: string | undefined;
+  /** When the compaction ended: its boundary record, or the summary in transcripts without one. */
   at: string | null;
   turnIndex: number;
+  /**
+   * How long it took, from the boundary record. Null for a transcript that
+   * has only the summary, whose length is then measured from the previous
+   * recorded point (model-intervals.ts).
+   */
+  durationMs: number | null;
 }
 
 export type ModelEvent =

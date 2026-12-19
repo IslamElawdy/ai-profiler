@@ -4,6 +4,7 @@ import type {
   ThinkingBlock,
   ToolResultBlock,
   ToolUseBlock,
+  SystemRecord,
   TranscriptRecord,
   UserRecord,
 } from "../parse/types.js";
@@ -169,6 +170,10 @@ export function buildEventModel(records: TranscriptRecord[]): EventModel {
   const requestIdsSeen = new Set<string>();
 
   let turnIndex = -1;
+  // Where CC writes a boundary record, the compaction is that record. The
+  // summary's own timestamp is when it was written, which for a summary
+  // precomputed in the background can sit in the middle of an hour's break.
+  const hasCompactBoundaries = sorted.some(isCompactBoundary);
 
   for (const record of sorted) {
     if (record.type === "user") {
@@ -184,12 +189,15 @@ export function buildEventModel(records: TranscriptRecord[]): EventModel {
           full,
         });
       } else if (record.isCompactSummary) {
-        events.push({
-          type: "compaction",
-          uuid: record.uuid,
-          at: record.timestamp ?? null,
-          turnIndex: turnIndex < 0 ? 0 : turnIndex,
-        });
+        if (!hasCompactBoundaries) {
+          events.push({
+            type: "compaction",
+            uuid: record.uuid,
+            at: record.timestamp ?? null,
+            turnIndex: turnIndex < 0 ? 0 : turnIndex,
+            durationMs: null,
+          });
+        }
       } else if (interruptionMarkerText(record) !== undefined) {
         events.push({
           type: "interruption",
@@ -293,6 +301,16 @@ export function buildEventModel(records: TranscriptRecord[]): EventModel {
     }
 
     if (record.type === "system") {
+      if (isCompactBoundary(record)) {
+        const durationMs = record.compactMetadata?.durationMs;
+        events.push({
+          type: "compaction",
+          uuid: record.uuid,
+          at: record.timestamp ?? null,
+          turnIndex: turnIndex < 0 ? 0 : turnIndex,
+          durationMs: typeof durationMs === "number" && durationMs >= 0 ? durationMs : null,
+        });
+      }
       events.push({
         type: "system",
         uuid: record.uuid,
@@ -305,4 +323,8 @@ export function buildEventModel(records: TranscriptRecord[]): EventModel {
   }
 
   return { events, toolUses };
+}
+
+function isCompactBoundary(record: TranscriptRecord): record is SystemRecord {
+  return record.type === "system" && record.subtype === "compact_boundary";
 }

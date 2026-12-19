@@ -77,12 +77,13 @@ export interface ModelSegment extends Interval {
 }
 
 /**
- * What each compaction cost, built exactly like a model segment: the
- * compaction summary record closes an interval that opened at the previous
- * recorded point in time. CC writes the summary in the `user` role and
- * leaves no assistant record behind it, so this wall-clock belongs to no
- * bucket — time-split.ts uses these intervals only to name the part of
- * "unaccounted" that is compaction, never to claim it for the model.
+ * What each compaction cost. With a boundary record its length is recorded
+ * (`durationMs`), and the interval is the stretch that ends at the boundary.
+ * A transcript with only the summary falls back to building it exactly like a
+ * model segment: the summary closes an interval that opened at the previous
+ * recorded point in time. Either way the wall-clock belongs to no bucket —
+ * time-split.ts uses these intervals only to name the part of "unaccounted"
+ * that is compaction, never to claim it for the model.
  */
 export function buildCompactionIntervals(events: ModelEvent[], sortedUniquePoints: number[]): Interval[] {
   const intervals: Interval[] = [];
@@ -90,6 +91,10 @@ export function buildCompactionIntervals(events: ModelEvent[], sortedUniquePoint
     if (event.type !== "compaction") continue;
     const compactionMs = parseMs(event.at);
     if (compactionMs === null) continue;
+    if (event.durationMs !== null) {
+      intervals.push({ startMs: compactionMs - event.durationMs, endMs: compactionMs });
+      continue;
+    }
     const previousMs = previousDistinctPoint(sortedUniquePoints, compactionMs);
     if (previousMs === null) continue;
     intervals.push({ startMs: previousMs, endMs: compactionMs });

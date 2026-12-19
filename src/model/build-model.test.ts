@@ -213,6 +213,33 @@ describe("buildEventModel", () => {
     expect(compactions[0]?.at).toBe("2026-01-01T00:20:00.000Z");
   });
 
+  it("takes the compaction from its boundary record, not the precomputed summary's timestamp", () => {
+    const records: TranscriptRecord[] = [
+      userPrompt("u1", "2026-01-01T00:00:00.000Z"),
+      assistant("a1", "2026-01-01T00:00:01.000Z", [], "end_turn"),
+      {
+        type: "user",
+        uuid: "c1",
+        timestamp: "2026-01-01T00:20:00.000Z",
+        isCompactSummary: true,
+        message: { role: "user", content: "This session is being continued from a previous conversation…" },
+      } as TranscriptRecord,
+      {
+        type: "system",
+        subtype: "compact_boundary",
+        uuid: "b1",
+        timestamp: "2026-01-01T00:45:00.000Z",
+        compactMetadata: { trigger: "auto", durationMs: 25, precomputed: true },
+      } as TranscriptRecord,
+    ];
+
+    const compactions = buildEventModel(records).events.filter((e) => e.type === "compaction");
+
+    expect(compactions).toEqual([
+      { type: "compaction", uuid: "b1", at: "2026-01-01T00:45:00.000Z", turnIndex: 0, durationMs: 25 },
+    ]);
+  });
+
   it("does not mistake a genuine prompt that merely quotes the marker text for the marker itself", () => {
     const records: TranscriptRecord[] = [
       userPrompt("u1", "2026-01-01T00:00:00.000Z", "why does it say [Request interrupted by user]?"),

@@ -26,6 +26,27 @@ function assistant(
   } as TranscriptRecord;
 }
 
+function compactSummary(uuid: string, timestamp: string): TranscriptRecord {
+  return {
+    type: "user",
+    uuid,
+    timestamp,
+    isCompactSummary: true,
+    message: { role: "user", content: "This session is being continued…" },
+  } as TranscriptRecord;
+}
+
+/** CC writes this when a compaction is applied, with how long applying it took. */
+function compactBoundary(uuid: string, timestamp: string, durationMs: number): TranscriptRecord {
+  return {
+    type: "system",
+    subtype: "compact_boundary",
+    uuid,
+    timestamp,
+    compactMetadata: { trigger: "auto", durationMs },
+  } as TranscriptRecord;
+}
+
 function toolUseBlock(id: string, name = "Read"): unknown {
   return { type: "tool_use", id, name, input: {} };
 }
@@ -244,6 +265,48 @@ describe("computeTimeSplit", () => {
       { label: "context compaction", ms: 60_000, count: 1 },
     ]);
     expect(split.unaccountedMs).toBeGreaterThanOrEqual(60_000);
+  });
+
+  it("does not call a break compaction when the summary was precomputed during it", () => {
+    // The session sat idle for an hour until a queued message of CC's own
+    // (isMeta, not a prompt) woke it. CC had precomputed the summary in the
+    // background half-way through (its timestamp) and applied it in 20ms on
+    // waking (the boundary). The hour is unexplained, not compaction.
+    const records: TranscriptRecord[] = [
+      userPrompt("u1", "2026-01-01T00:00:00.000Z"),
+      assistant("a1", "2026-01-01T00:00:10.000Z", [], "end_turn"),
+      compactSummary("c1", "2026-01-01T00:30:00.000Z"),
+      {
+        type: "user",
+        uuid: "q1",
+        timestamp: "2026-01-01T01:00:10.000Z",
+        isMeta: true,
+        message: { role: "user", content: "background task finished" },
+      } as TranscriptRecord,
+      compactBoundary("b1", "2026-01-01T01:00:10.020Z", 20),
+      assistant("a2", "2026-01-01T01:00:20.000Z", [], "end_turn"),
+    ];
+
+    const { events, toolUses } = buildEventModel(records);
+    const split = computeTimeSplit(events, toolUses);
+
+    expect(split.unaccountedCauses).toEqual([{ label: "context compaction", ms: 20, count: 1 }]);
+  });
+
+  it("takes a blocking compaction's length from its boundary", () => {
+    const records: TranscriptRecord[] = [
+      userPrompt("u1", "2026-01-01T00:00:00.000Z"),
+      assistant("a1", "2026-01-01T00:00:10.000Z", [], "end_turn"),
+      userPrompt("u2", "2026-01-01T00:10:00.000Z"),
+      compactSummary("c1", "2026-01-01T00:11:23.000Z"),
+      compactBoundary("b1", "2026-01-01T00:11:23.200Z", 83_200),
+      assistant("a2", "2026-01-01T00:11:30.000Z", [], "end_turn"),
+    ];
+
+    const { events, toolUses } = buildEventModel(records);
+    const split = computeTimeSplit(events, toolUses);
+
+    expect(split.unaccountedCauses).toEqual([{ label: "context compaction", ms: 83_200, count: 1 }]);
   });
 
   it("never credits a cause time that another bucket already owns", () => {

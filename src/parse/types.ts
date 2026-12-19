@@ -126,6 +126,14 @@ export interface SystemRecord extends TranscriptRecordBase {
   type: "system";
   content?: string;
   level?: string;
+  subtype?: string;
+  /**
+   * On `subtype: "compact_boundary"`, the record CC writes once a compaction
+   * is applied. `durationMs` is how long applying it took: about 20ms when
+   * the summary was precomputed in the background, a minute or two when it
+   * was written on the spot.
+   */
+  compactMetadata?: { trigger?: string; durationMs?: number; precomputed?: boolean };
 }
 
 export interface ModeRecord extends TranscriptRecordBase {
