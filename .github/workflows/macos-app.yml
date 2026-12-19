@@ -1,0 +1,206 @@
+name: macOS app
+
+# Builds "AI Profiler.app" (macos/scripts/bundle.sh), packs it into a disk
+# image (macos/scripts/make-dmg.sh), once per
+# Mac architecture, as the `app-*` artifacts. Called by CI, to catch an app that
+# no longer builds, and by Publish and Release app, to attach it to a release.
+#
+# With `sign: true` the app is signed with the Developer ID certificate and
+# notarized, so it opens with a double click. Without it — CI on a pull
+# request, where secrets are not available — it is signed ad hoc.
+#
+# Secrets (all in the repository's Actions secrets):
+#   MACOS_CERT_P12_BASE64, MACOS_CERT_PASSWORD  the Developer ID Application
+#                                               certificate and its key, as .p12
+#   MACOS_SIGN_IDENTITY                         "Developer ID Application: …"
+#   APPLE_API_KEY_P8, APPLE_API_KEY_ID,         an App Store Connect API key,
+#   APPLE_API_ISSUER_ID                         for notarization
+# Without the API key the app is signed but not notarized, and says so.
+#
+# The Swift build and the collector's Node single executable both target the
+# machine they run on, hence a runner per architecture.
+
+on:
+  workflow_call:
+    inputs:
+      sign:
+        type: boolean
+        default: false
+      ref:
+        description: Tag or commit to build; the caller's own when empty.
+        type: string
+        default: ""
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15, target: arm64 }
+          - { runner: macos-15-intel, target: x64 }
+    runs-on: ${{ matrix.runner }}
+    env:
+      DMG: AI-Profiler-App-macos-${{ matrix.target }}.dmg
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.4.2
+
+      # The collector embeds this Node: `--build-sea` needs >= 25.5.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # A keychain of its own, so the certificate never touches the runner's
+      # login keychain. Apple's intermediate goes in beside it: without it the
+      # identity is found but not valid.
+      - name: Import the signing certificate
+        if: inputs.sign
+        env:
+          CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+        run: |
+          if [ -z "$CERT_P12_BASE64" ] || [ -z "$SIGN_IDENTITY" ]; then
+            echo "::error::sign is set but MACOS_CERT_P12_BASE64 / MACOS_SIGN_IDENTITY are not"
+            exit 1
+          fi
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password="$(uuidgen)"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          curl -fsSL https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer -o "$RUNNER_TEMP/g2.cer"
+          security import "$RUNNER_TEMP/g2.cer" -k "$keychain" >/dev/null
+          echo "$CERT_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$keychain" -P "$CERT_PASSWORD" -T /usr/bin/codesign >/dev/null
+          rm "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          security find-identity -v -p codesigning "$keychain"
+          echo "SIGN_IDENTITY=$SIGN_IDENTITY" >> "$GITHUB_ENV"
+
+      - run: macos/scripts/bundle.sh
+
+      - name: Notarize
+        id: notarize
+        if: inputs.sign
+        env:
+          API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: |
+          if [ -z "$API_KEY_P8" ] || [ -z "$API_KEY_ID" ] || [ -z "$API_ISSUER_ID" ]; then
+            echo "::warning::APPLE_API_KEY_* are not set; the app is signed but not notarized, and Gatekeeper will still ask"
+            exit 0
+          fi
+          cd macos/build
+          printf '%s' "$API_KEY_P8" > "$RUNNER_TEMP/AuthKey.p8"
+          # The service takes a zip, not a bundle; this one is thrown away.
+          ditto -c -k --keepParent "AI Profiler.app" "$RUNNER_TEMP/notarize.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" \
+            --key "$RUNNER_TEMP/AuthKey.p8" --key-id "$API_KEY_ID" --issuer "$API_ISSUER_ID" --wait
+          rm "$RUNNER_TEMP/AuthKey.p8"
+          echo "notarized=true" >> "$GITHUB_OUTPUT"
+          # Stapling embeds the ticket, so the app opens with no network too. It
+          # downloads the ticket from Apple's CloudKit, which the Intel runners
+          # often cannot reach right after Apple accepted the app, so retry. An
+          # app that stays unstapled is still notarized: Gatekeeper then asks
+          # Apple online, which a Mac that downloaded it can do.
+          for attempt in 1 2 3 4 5 6; do
+            if xcrun stapler staple "AI Profiler.app"; then
+              echo "stapled=true" >> "$GITHUB_OUTPUT"
+              break
+            fi
+            echo "stapling failed (attempt $attempt of 6), retrying"
+            sleep 30
+          done
+          if [ "$(grep -c '^stapled=true' "$GITHUB_OUTPUT")" = 0 ]; then
+            echo "::warning::could not staple the notarization ticket; the app is notarized but opens only online"
+          fi
+
+      # The disk image is what a user downloads: signed, and notarized and
+      # stapled in its own right, so it opens with no warning and the app dragged
+      # out of it is the notarized one inside.
+      - name: Build the disk image
+        run: macos/scripts/make-dmg.sh "macos/build/AI Profiler.app" "macos/build/$DMG"
+
+      - name: Notarize the disk image
+        id: notarize-dmg
+        if: inputs.sign && steps.notarize.outputs.notarized == 'true'
+        env:
+          API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: |
+          printf '%s' "$API_KEY_P8" > "$RUNNER_TEMP/AuthKey.p8"
+          xcrun notarytool submit "macos/build/$DMG" \
+            --key "$RUNNER_TEMP/AuthKey.p8" --key-id "$API_KEY_ID" --issuer "$API_ISSUER_ID" --wait
+          rm "$RUNNER_TEMP/AuthKey.p8"
+          echo "notarized=true" >> "$GITHUB_OUTPUT"
+          # Retried for the same reason as the app's: CloudKit is not always reachable.
+          for attempt in 1 2 3 4 5 6; do
+            if xcrun stapler staple "macos/build/$DMG"; then
+              echo "stapled=true" >> "$GITHUB_OUTPUT"
+              break
+            fi
+            echo "stapling failed (attempt $attempt of 6), retrying"
+            sleep 30
+          done
+          if [ "$(grep -c '^stapled=true' "$GITHUB_OUTPUT")" = 0 ]; then
+            echo "::warning::could not staple the disk image; it is notarized but opens only online"
+          fi
+
+      # What a user gets: the image, opened, holds an app that still verifies and
+      # whose collector starts and answers on an empty home directory.
+      - name: Smoke test the disk image
+        run: |
+          dmg="macos/build/$DMG"
+          if [ "${{ steps.notarize-dmg.outputs.notarized }}" = "true" ]; then
+            # Gatekeeper's verdict on the image itself, as a download would be assessed.
+            spctl --assess --type open --context context:primary-signature --verbose=2 "$dmg"
+          fi
+          mount="$RUNNER_TEMP/mount"
+          mkdir "$mount"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$dmg"
+          trap 'hdiutil detach "$mount" -quiet || true' EXIT
+          test -L "$mount/Applications"
+          # Drag-install: copy the app out, as a user's Mac would.
+          rm -rf "$RUNNER_TEMP/app" && mkdir "$RUNNER_TEMP/app"
+          ditto "$mount/AI Profiler.app" "$RUNNER_TEMP/app/AI Profiler.app"
+          app="$RUNNER_TEMP/app/AI Profiler.app"
+          codesign --verify --deep --strict "$app"
+          test -f "$app/Contents/Resources/AppIcon.icns"
+          if [ "${{ steps.notarize.outputs.notarized }}" = "true" ]; then
+            # Gatekeeper's own verdict, which is what a user's Mac asks.
+            spctl --assess --type execute --verbose=2 "$app"
+            # The ticket is also checked against Apple's CloudKit, which a runner
+            # sometimes cannot reach; spctl above is the verdict that matters.
+            if [ "${{ steps.notarize.outputs.stapled }}" = "true" ]; then
+              validated=false
+              for attempt in 1 2 3 4; do
+                if xcrun stapler validate "$app"; then validated=true; break; fi
+                sleep 20
+              done
+              if [ "$validated" != true ]; then
+                echo "::warning::stapler validate could not reach Apple; spctl accepted the app"
+              fi
+            fi
+          fi
+          mkdir "$RUNNER_TEMP/home"
+          HOME="$RUNNER_TEMP/home" "$app/Contents/Resources/aiprof-live" --once | grep -q '"type":"snapshot"'
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$(node -p "require('./package.json').version")"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-${{ matrix.target }}
+          path: macos/build/${{ env.DMG }}
+          if-no-files-found: error

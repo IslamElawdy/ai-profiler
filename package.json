@@ -1,0 +1,70 @@
+{
+  "name": "ai-profiler",
+  "version": "0.4.0",
+  "description": "Profile Claude Code, Codex, ChatGPT and other AI sessions: model vs tools vs approvals, per tool, per turn and per subagent, in a terminal UI.",
+  "keywords": [
+    "codex",
+    "chatgpt",
+    "openai",
+    "claude",
+    "claude-code",
+    "anthropic",
+    "ai",
+    "llm",
+    "agent",
+    "coding-agent",
+    "profiler",
+    "performance",
+    "timing",
+    "latency",
+    "tokens",
+    "context-window",
+    "hooks",
+    "transcript",
+    "observability",
+    "developer-tools",
+    "cli",
+    "tui",
+    "terminal",
+    "ink"
+  ],
+  "type": "module",
+  "license": "MIT",
+  "author": "Islam Elawdy",
+  "bin": {
+    "ai-profiler": "dist/cli/bin.js",
+    "aiprof": "dist/cli/bin.js"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "packageManager": "pnpm@12.4.2",
+  "scripts": {
+    "clean": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\"",
+    "build": "pnpm run clean && tsc -p tsconfig.json",
+    "dev": "tsc -p tsconfig.json --watch",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "verify": "pnpm run build && pnpm run test",
+    "build:binary": "scripts/build-binary.sh",
+    "macos:test": "macos/scripts/test.sh",
+    "macos:build": "macos/scripts/bundle.sh",
+    "prepublishOnly": "pnpm verify"
+  },
+  "dependencies": {
+    "ink": "^7.1.1",
+    "react": "^19.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.3",
+    "@types/react": "^19.2.0",
+    "esbuild": "^0.28.2",
+    "ink-testing-library": "^4.0.0",
+    "typescript": "^7.0.2",
+    "vitest": "^5.0.1"
+  }
+}
