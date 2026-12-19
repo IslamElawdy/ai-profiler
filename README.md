@@ -2,6 +2,20 @@
 
 Explore time, tool calls and token usage across AI sessions in a terminal or the [macOS menu bar](#menu-bar-app-macos). Profiling runs locally. No API key is required.
 
+## Download for macOS
+
+**[AI Profiler for Apple Silicon (DMG)](https://github.com/IslamElawdy/ai-profiler/releases/download/macos-0.4.0/AI-Profiler-App-macos-arm64.dmg)** · [Release notes and checksum](https://github.com/IslamElawdy/ai-profiler/releases/tag/macos-0.4.0)
+
+Requires macOS 14 or later on an Apple Silicon Mac. Open the disk image, drag **AI Profiler**
+onto **Applications** and launch it from there; its icon appears in the menu bar. The app
+brings its own runtime, so no Node.js is needed.
+
+This build is signed ad hoc and not notarized by Apple, so macOS blocks its first launch.
+Open **System Settings → Privacy & Security** and choose **Open Anyway**. An Intel build
+can be [built locally](#build-locally).
+
+## Supported tools
+
 | Source | How to open it | Available measurements |
 | --- | --- | --- |
 | Claude Code | Search `~/.claude/projects` by ID or text | Timeline, tools, tokens, subagents, recorded costs and optional hooks |
