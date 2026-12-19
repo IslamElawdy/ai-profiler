@@ -43,8 +43,9 @@ shot() {
   echo "› $name.png"
 }
 
-shot menu
-shot menu-dark --dark
+shot menu --menu-bar
+shot menu-dark --menu-bar --dark
+shot menu-bar --menu-bar-states
 for tab in overview tools model timeline context hooks subagents; do
   shot "detail-$tab" --tab "$tab"
 done

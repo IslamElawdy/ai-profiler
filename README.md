@@ -256,9 +256,13 @@ lists each session with its source, state, model, context size, tokens, CPU and 
 plus a tokens-per-minute sparkline and — with hooks installed — the tool running right
 now. Optional notifications fire when Claude finishes a long run or waits for approval.
 
+<p align="center"><img src="docs/screenshots/menu-bar.png" width="366" alt="The menu bar item when nothing runs, while a session works (a second spark), and while one waits for you (a raised hand)"></p>
+
 Sessions are grouped: **Needs you** (with hooks installed) holds the ones waiting for
 your approval, with an orange line naming the tool and how long it has waited; then
 **Running**, and **Earlier today**, which folds away.
+
+<p align="center"><img src="docs/screenshots/menu.png" width="400" alt="The popover below its menu bar item, with demo sessions"></p>
 
 Each running session has a **Go to Chat** button and a `⋯` menu; right-clicking the row
 opens the same menu.
@@ -460,7 +464,8 @@ swift run --package-path macos AIProfilerBar
 macos/.build/debug/AIProfilerBar --render-png shot.png [--tab tools] [--dark]
 ```
 
-`--render-png` draws the popover, or a detail tab with `--tab`, from real collector data,
+`--render-png` draws the popover (below a strip of menu bar with `--menu-bar`), the menu bar
+item's states with `--menu-bar-states`, or a detail tab with `--tab`, from real collector data,
 or with `--fixture <dir>` from a saved snapshot and profile instead.
 `macos/scripts/screenshots.sh` renders every README screenshot that way from
 [`macos/fixtures/demo`](macos/fixtures/demo), so none of them show a real session.

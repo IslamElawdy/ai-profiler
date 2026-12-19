@@ -2,12 +2,14 @@ import AppKit
 import ProfilerBarCore
 import SwiftUI
 
-/// `AIProfilerBar --render-png <path> [--detail] [--tab <name>] [--turn <n>] [--sheet] [--dark] [--fixture <dir>]`:
+/// `AIProfilerBar --render-png <path> [--detail] [--tab <name>] [--turn <n>] [--sheet] [--menu-bar] [--menu-bar-states] [--dark] [--fixture <dir>]`:
 /// renders the popover, or a session's detail tab, from real collector data
 /// to a PNG and exits — for checking a UI change and for README screenshots
 /// without clicking through the menu bar. With `--fixture`, the data comes
 /// from `<dir>/snapshot.json` and `<dir>/<session id>.profile.json` instead,
-/// so a screenshot shows nobody's real sessions.
+/// so a screenshot shows nobody's real sessions. With `--menu-bar`, the popover
+/// hangs below a strip of menu bar holding the app's own menu bar item;
+/// `--menu-bar-states` draws that item alone, once for each state it can show.
 @MainActor
 enum PreviewRenderer {
     static func runIfRequested(arguments: [String] = CommandLine.arguments) -> Bool {
@@ -63,10 +65,68 @@ enum PreviewRenderer {
             return render(AnyView(detail.frame(width: 1180, height: 760).environment(store)), to: path, dark: dark)
         }
 
+        if arguments.contains("--menu-bar-states") {
+            return render(AnyView(menuBarStates(tokens: snapshot.today.tokenLabel, dark: dark)), to: path, dark: dark)
+        }
         let store = LiveStore(preview: snapshot)
-        view = AnyView(PopoverView())
+        if arguments.contains("--menu-bar") {
+            view = AnyView(VStack(spacing: 6) {
+                menuBarStrip(snapshot: snapshot, dark: dark)
+                PopoverView()
+            })
+        } else {
+            view = AnyView(PopoverView())
+        }
 
         return render(AnyView(view.environment(store)), to: path, dark: dark)
+    }
+
+    /// A plain stretch of menu bar with the item at its right end, highlighted
+    /// the way macOS marks the item whose menu is open. Not a copy of the whole
+    /// bar: no clock, no other apps.
+    private static func menuBarStrip(snapshot: LiveSnapshot, dark: Bool) -> some View {
+        HStack {
+            Spacer()
+            MenuBarItem(
+                icon: MenuBarIcon.current(snapshot: snapshot, failed: false),
+                text: MenuBarItem.text(for: snapshot, style: .tokensAndCount)
+            )
+            .font(.system(size: 13))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(RoundedRectangle(cornerRadius: 5).fill(Color.primary.opacity(0.12)))
+            .padding(.trailing, 10)
+        }
+        .frame(height: 26)
+        .background(menuBarColor(dark: dark))
+    }
+
+    /// The three faces of the menu bar item side by side, each on its own bit
+    /// of bar with a caption: nothing running, a session working, a session
+    /// waiting for you. The counts are made up; the tokens are the fixture's.
+    private static func menuBarStates(tokens: String, dark: Bool) -> some View {
+        let states: [(MenuBarIcon, String?, String)] = [
+            (.logo, tokens, "Idle"),
+            (.logoBusy, "1 · \(tokens)", "Working"),
+            (.waiting, "1 · \(tokens)", "Needs you"),
+        ]
+        return HStack(spacing: 28) {
+            ForEach(states.indices, id: \.self) { i in
+                VStack(spacing: 8) {
+                    MenuBarItem(icon: states[i].0, text: states[i].1)
+                        .font(.system(size: 13))
+                        .padding(.horizontal, 14)
+                        .frame(height: 26)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(menuBarColor(dark: dark)))
+                    Text(states[i].2).font(.system(size: 11)).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(16)
+    }
+
+    private static func menuBarColor(dark: Bool) -> Color {
+        dark ? Color(white: 0.1) : Color(white: 0.9)
     }
 
     private static func value(after flag: String, in arguments: [String]) -> String? {

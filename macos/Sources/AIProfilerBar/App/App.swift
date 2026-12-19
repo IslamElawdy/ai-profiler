@@ -88,33 +88,47 @@ struct MenuBarLabel: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        HStack(spacing: 4) {
-            icon
-            if let text { Text(text).monospacedDigit() }
-        }
-        // The label is the one view that is always rendered, so this is where
-        // the store picks up SwiftUI's window opener for the AppKit delegate.
-        .onAppear {
-            LiveStore.shared.bindWindowOpener { id, value in
-                if let value {
-                    openWindow(id: id, value: value)
-                } else {
-                    openWindow(id: id)
+        MenuBarItem(
+            icon: MenuBarIcon.current(snapshot: snapshot, failed: failed),
+            text: MenuBarItem.text(for: snapshot, style: style)
+        )
+            // The label is the one view that is always rendered, so this is where
+            // the store picks up SwiftUI's window opener for the AppKit delegate.
+            .onAppear {
+                LiveStore.shared.bindWindowOpener { id, value in
+                    if let value {
+                        openWindow(id: id, value: value)
+                    } else {
+                        openWindow(id: id)
+                    }
                 }
             }
+    }
+}
+
+/// What the menu bar shows: the icon and, by the chosen style, the numbers.
+/// Its own view so the README screenshots can draw the very same item.
+struct MenuBarItem: View {
+    let icon: MenuBarIcon
+    let text: String?
+
+    var body: some View {
+        HStack(spacing: 4) {
+            image
+            if let text { Text(text).monospacedDigit() }
         }
     }
 
-    private var icon: Image {
-        switch MenuBarIcon.current(snapshot: snapshot, failed: failed) {
-        case .logo: Image(nsImage: MenuBarGlyph.logo)
-        case .logoBusy: Image(nsImage: MenuBarGlyph.busy)
+    private var image: Image {
+        switch icon {
+        case .logo: Image(nsImage: MenuBarGlyph.logo).renderingMode(.template)
+        case .logoBusy: Image(nsImage: MenuBarGlyph.busy).renderingMode(.template)
         case .waiting: Image(systemName: "hand.raised.fill")
         case .failed: Image(systemName: "exclamationmark.triangle")
         }
     }
 
-    private var text: String? {
+    static func text(for snapshot: LiveSnapshot?, style: MenuBarStyle) -> String? {
         guard let snapshot else { return nil }
         let working = snapshot.busyCount + snapshot.waitingCount
         let tokens = snapshot.today.tokenLabel
