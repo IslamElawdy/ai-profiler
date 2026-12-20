@@ -111,6 +111,9 @@ public struct LiveSession: Decodable, Equatable, Identifiable, Sendable {
     /// share of that interval. Never on the wire: only the app measures it,
     /// and only while the menu bar shows it.
     public internal(set) var gpuPct: Double?
+    /// The part of `cpuPct` that ran on performance cores (per core, like
+    /// `cpuPct`); nil when not fully known. Only the app measures it.
+    public internal(set) var pCorePct: Double?
     /// True when the session runs inside another session's process tree, so
     /// totals count its usage once, through the outer session. Nil until
     /// measured.

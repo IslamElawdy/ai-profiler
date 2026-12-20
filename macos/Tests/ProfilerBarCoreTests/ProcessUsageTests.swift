@@ -205,3 +205,45 @@ private func twoSessions() -> Machine {
     #expect(usage[100]?.insideAnotherSession == false)
     #expect(usage[200]?.insideAnotherSession == false)
 }
+
+/// `twoSessions()` with every process's time on performance cores known.
+private func twoSessionsWithPCores() -> Machine {
+    var machine = twoSessions()
+    machine.counters[100]?.pCoreNs = 4 * second
+    machine.counters[101]?.pCoreNs = 1 * second
+    machine.counters[102]?.pCoreNs = 0
+    machine.counters[200]?.pCoreNs = 1 * second
+    return machine
+}
+
+@Test func performanceCoreTimeIsMeasuredLikeCpuTime() {
+    var sampler = ProcessUsageSampler()
+    var machine = twoSessionsWithPCores()
+    _ = machine.sample(&sampler, roots: [100, 200], at: 1_000)
+
+    // Over two seconds the tree of 100 used 3 s of CPU, 2 s of it on P-cores.
+    machine.counters[100]?.cpuNs += 2 * second
+    machine.counters[100]?.pCoreNs! += 3 * second / 2
+    machine.counters[102]?.cpuNs += 1 * second
+    machine.counters[102]?.pCoreNs! += second / 2
+    let usage = machine.sample(&sampler, roots: [100, 200], at: 1_002)
+
+    #expect(usage[100]?.cpuPct == 150)
+    #expect(usage[100]?.pCorePct == 100)
+    #expect(usage[200]?.pCorePct == 0)
+}
+
+@Test func performanceCoreTimeIsUnknownWhenAnyProcessLacksIt() {
+    var sampler = ProcessUsageSampler()
+    var machine = twoSessionsWithPCores()
+    machine.counters[101]?.pCoreNs = nil
+    _ = machine.sample(&sampler, roots: [100], at: 1_000)
+
+    machine.counters[100]?.cpuNs += 2 * second
+    machine.counters[100]?.pCoreNs! += 3 * second / 2
+    machine.counters[102]?.cpuNs += 1 * second
+    let usage = machine.sample(&sampler, roots: [100], at: 1_002)
+
+    #expect(usage[100]?.cpuPct == 150)
+    #expect(usage[100]?.pCorePct == nil)
+}
