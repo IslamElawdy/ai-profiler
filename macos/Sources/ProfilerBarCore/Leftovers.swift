@@ -14,6 +14,9 @@ public struct Leftover: Equatable, Sendable, Identifiable {
 
     public var id: String { "\(pid)-\(startedAt)" }
 
+    /// The name to show: the kernel can report none.
+    public var displayName: String { name.isEmpty ? "Process \(pid)" : name }
+
     public init(pid: Int32, startedAt: TimeInterval, name: String, sessionId: String, sessionTitle: String) {
         self.pid = pid
         self.startedAt = startedAt
@@ -171,7 +174,17 @@ public enum LeftoverPrompt {
     public static let confirmButton = "End"
 
     public static func title(_ leftovers: [Leftover]) -> String {
-        leftovers.count == 1 ? "End \(leftovers[0].name)?" : "End \(leftovers.count) leftover processes?"
+        leftovers.count == 1 ? "End \(leftovers[0].displayName)?" : "End \(leftovers.count) leftover processes?"
+    }
+
+    /// What VoiceOver says for a row's End button: every row's reads "End"
+    /// on screen, so the label names the process and its session.
+    public static func endLabel(_ leftover: Leftover) -> String {
+        "End \(leftover.displayName), started by \(leftover.sessionTitle)"
+    }
+
+    public static func endAllLabel(count: Int) -> String {
+        "End all \(count) leftover processes"
     }
 
     public static func message(_ leftovers: [Leftover], memoryMb: Int) -> String {

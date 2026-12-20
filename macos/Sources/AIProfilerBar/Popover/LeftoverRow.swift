@@ -16,7 +16,7 @@ struct LeftoverRow: View {
                 .foregroundStyle(.secondary)
                 .frame(width: 16)
             VStack(alignment: .leading, spacing: 2) {
-                Text(leftover.name.isEmpty ? "Process \(leftover.pid)" : leftover.name)
+                Text(leftover.displayName)
                     .font(.system(size: 12, weight: .medium))
                     .lineLimit(1)
                 Text("from \(leftover.sessionTitle) · \(Format.duration(seconds: now.timeIntervalSince1970 - leftover.startedAt))")
@@ -37,6 +37,7 @@ struct LeftoverRow: View {
             Button("End", action: end)
                 .controlSize(.small)
                 .help("Quit this process and the processes it started")
+                .accessibilityLabel(LeftoverPrompt.endLabel(leftover))
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 5)

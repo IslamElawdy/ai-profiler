@@ -193,6 +193,7 @@ struct PopoverView: View {
                     }
                     .buttonStyle(.link)
                     .font(.system(size: 11))
+                    .accessibilityLabel(LeftoverPrompt.endAllLabel(count: leftovers.count))
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 4)

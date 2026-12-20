@@ -151,3 +151,15 @@ private func nested(bashParent: Int32, withA: Bool = true) -> [ProcessEntry] {
     _ = tracker.update(table: after, sessions: [session], at: at(1))
     #expect(tracker.update(table: after, sessions: [session], at: at(62)).first?.name == "postgres")
 }
+
+@Test func endButtonsSayWhatTheyEndForVoiceOver() {
+    #expect(LeftoverPrompt.endLabel(leftover("sleep")) == "End sleep, started by Build the app")
+    #expect(LeftoverPrompt.endAllLabel(count: 2) == "End all 2 leftover processes")
+}
+
+@Test func aProcessWithoutANameIsCalledByItsNumber() {
+    let unnamed = leftover("")
+    #expect(unnamed.displayName == "Process 101")
+    #expect(LeftoverPrompt.title([unnamed]) == "End Process 101?")
+    #expect(LeftoverPrompt.endLabel(unnamed) == "End Process 101, started by Build the app")
+}
