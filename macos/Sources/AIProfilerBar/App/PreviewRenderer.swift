@@ -47,6 +47,7 @@ enum PreviewRenderer {
                let tab = SessionDetailView.Tab(rawValue: arguments[flag + 1])
             {
                 detail.initialTab = tab
+                if tab == .processes { store.measureForPreview() }
             }
             if let flag = arguments.firstIndex(of: "--turn"), flag + 1 < arguments.count,
                let turn = Int(arguments[flag + 1])

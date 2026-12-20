@@ -142,3 +142,20 @@ public struct LeftoverTracker: Sendable {
         return false
     }
 }
+
+/// The confirmation before the app ends leftovers.
+public enum LeftoverPrompt {
+    public static let confirmButton = "End"
+
+    public static func title(_ leftovers: [Leftover]) -> String {
+        leftovers.count == 1 ? "End \(leftovers[0].name)?" : "End \(leftovers.count) leftover processes?"
+    }
+
+    public static func message(_ leftovers: [Leftover], memoryMb: Int) -> String {
+        let what = leftovers.count == 1
+            ? "“\(leftovers[0].sessionTitle)” started it. It and the processes it started are"
+            : "They and the processes they started are"
+        return "\(what) asked to quit, and forced to after 5 seconds. "
+            + "Frees about \(Format.memory(mb: memoryMb)); anything they had not saved is lost."
+    }
+}

@@ -272,6 +272,14 @@ cores on Apple silicon. macOS does not report which single core a process runs o
 lists each session with its source, state, model, context size, tokens, CPU and memory,
 plus a tokens-per-minute sparkline and — with hooks installed — the tool running right
 now. Optional notifications fire when Claude finishes a long run or waits for approval.
+The session window's **Processes** tab lists what makes up a session's CPU and memory, by
+process name (`node ×14`, `esbuild ×6`).
+
+When a session leaves something running after it or its command has ended — a dev server,
+a headless browser, a test runner — the popover lists it under **Leftover processes**, with
+the session that started it, how long it has run and what it uses, and an **End** button
+(asks first; ends the process and everything it started). The app only knows processes it
+saw inside a session, so it finds leftovers while it runs, not ones from before it started.
 
 <p align="center"><img src="docs/screenshots/menu-bar.png" width="366" alt="The menu bar item when nothing runs, while a session works (a second spark), and while one waits for you (a raised hand)"></p>
 

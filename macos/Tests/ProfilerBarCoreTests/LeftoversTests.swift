@@ -86,3 +86,19 @@ private func at(_ seconds: TimeInterval) -> Date { Date(timeIntervalSince1970: 1
     adopted.append(ProcessEntry(pid: 200, ppid: 1, startedAt: 20, name: "claude"))
     #expect(tracker.update(table: adopted, sessions: [session, other], at: at(70)).isEmpty)
 }
+
+private func leftover(_ name: String, from title: String = "Build the app") -> Leftover {
+    Leftover(pid: 101, startedAt: 11, name: name, sessionId: "s1", sessionTitle: title)
+}
+
+@Test func leftoverPromptNamesOneProcessAndItsSession() {
+    let one = [leftover("node")]
+    #expect(LeftoverPrompt.title(one) == "End node?")
+    #expect(LeftoverPrompt.message(one, memoryMb: 340) == "“Build the app” started it. It and the processes it started are asked to quit, and forced to after 5 seconds. Frees about 340 MB; anything they had not saved is lost.")
+}
+
+@Test func leftoverPromptCountsSeveral() {
+    let several = [leftover("node"), leftover("Chrome", from: "Other")]
+    #expect(LeftoverPrompt.title(several) == "End 2 leftover processes?")
+    #expect(LeftoverPrompt.message(several, memoryMb: 2_150) == "They and the processes they started are asked to quit, and forced to after 5 seconds. Frees about 2.1 GB; anything they had not saved is lost.")
+}

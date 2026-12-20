@@ -122,6 +122,18 @@ enum Actions {
         if alert.runModal() == .alertFirstButtonReturn { release() }
     }
 
+    /// Asks before ending leftover processes, the same way as a release.
+    static func confirmEnd(_ leftovers: [Leftover], memoryMb: Int, end: @escaping () -> Void) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = LeftoverPrompt.title(leftovers)
+        alert.informativeText = LeftoverPrompt.message(leftovers, memoryMb: memoryMb)
+        alert.addButton(withTitle: LeftoverPrompt.confirmButton)
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate()
+        if alert.runModal() == .alertFirstButtonReturn { end() }
+    }
+
     static func reportReleaseFailure(_ failure: SessionRelease.Failure) {
         let alert = NSAlert()
         alert.alertStyle = .warning

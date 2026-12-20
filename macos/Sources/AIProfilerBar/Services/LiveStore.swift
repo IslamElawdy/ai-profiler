@@ -29,6 +29,8 @@ final class LiveStore {
     private(set) var profiles: [String: ProfileState] = [:]
     private(set) var status: Status = .starting
     private(set) var lastCollectorError: String?
+    /// Processes AI sessions left running, with what they use now.
+    private(set) var leftovers: [MeasuredLeftover] = []
     /// How the sessions this app ended were ended, so an ended row can say so.
     private(set) var releaseHistory = LiveStore.loadReleaseHistory()
 
@@ -45,6 +47,8 @@ final class LiveStore {
     @ObservationIgnored private var profileRequests: [String: (activityAt: Double, at: Date)] = [:]
     @ObservationIgnored private var autoReleaser = AutoReleaser()
     @ObservationIgnored private var usageSampler = ProcessUsageSampler()
+    @ObservationIgnored private var leftoverTracker = LeftoverTracker()
+    @ObservationIgnored private var leftoverSampler = ProcessUsageSampler()
 
     /// One store per app. The AppKit delegate needs to reach it from outside
     /// the SwiftUI scene tree, to open the window on reopen and first launch.
@@ -61,6 +65,15 @@ final class LiveStore {
             profiles[profile.id] = .loaded(profile.value)
             watchedProfiles[profile.id] = 1
         }
+    }
+
+    /// For `--render-png --tab processes`: two measurements a second apart,
+    /// so the tab has CPU to show and not only memory.
+    func measureForPreview() {
+        guard let snapshot else { return }
+        _ = measured(snapshot)
+        Thread.sleep(forTimeInterval: 1)
+        self.snapshot = measured(snapshot)
     }
 
     private static let log = Logger(subsystem: "io.github.islamelawdy.ai-profiler", category: "LiveStore")
@@ -155,6 +168,17 @@ final class LiveStore {
                 onResult(result)
                 self.collector?.refresh()
             }
+        }
+    }
+
+    /// Ends leftover processes and their children, all at once, then asks
+    /// for a snapshot so the list catches up.
+    func end(_ leftovers: [Leftover]) {
+        Task.detached {
+            DispatchQueue.concurrentPerform(iterations: leftovers.count) { index in
+                _ = ProcessEnd.endTree(pid: leftovers[index].pid, startedAt: leftovers[index].startedAt)
+            }
+            await MainActor.run { self.collector?.refresh() }
         }
     }
 
@@ -282,9 +306,19 @@ final class LiveStore {
         // GPU time is read only while the menu bar shows it; unread, the
         // sampler reports it as unknown rather than as zero.
         let gpu = AppSettings.menuBarMetrics.contains(.gpu) ? GPUTime.byProcess() : nil
-        let usage = usageSampler.sample(roots: roots, table: table, at: Date()) { pid in
+        let counters: (Int32) -> ProcessCounters? = { pid in
             SystemProcesses.counters(pid: pid, gpuNs: gpu.map { $0[pid] ?? 0 })
         }
+        let now = Date()
+        let usage = usageSampler.sample(roots: roots, table: table, at: now, counters: counters)
+
+        let live = resolved.sessions.compactMap { session -> LeftoverTracker.Session? in
+            guard session.state.isLive, let root = session.measuredPid else { return nil }
+            return LeftoverTracker.Session(id: session.id, title: session.displayTitle, root: root)
+        }
+        let found = leftoverTracker.update(table: table, sessions: live, at: now)
+        let leftoverUsage = leftoverSampler.sample(roots: found.map(\.pid), table: table, at: now, counters: counters)
+        leftovers = found.map { MeasuredLeftover(leftover: $0, usage: leftoverUsage[$0.pid]) }
         return resolved.withUsage(usage)
     }
 
@@ -302,4 +336,13 @@ final class LiveStore {
             self?.start()
         }
     }
+}
+
+/// A leftover process and what its tree uses now; no usage when the process
+/// exited between reading the table and measuring it.
+struct MeasuredLeftover: Identifiable {
+    let leftover: Leftover
+    let usage: TreeUsage?
+
+    var id: String { leftover.id }
 }

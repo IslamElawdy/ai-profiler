@@ -19,7 +19,7 @@ struct SessionDetailView: View {
     @State private var showingInfo = false
 
     enum Tab: String, CaseIterable, Identifiable {
-        case overview, tools, model, timeline, context, hooks, subagents
+        case overview, tools, model, timeline, context, hooks, subagents, processes
 
         var id: String { rawValue }
 
@@ -32,6 +32,7 @@ struct SessionDetailView: View {
             case .context: "Context"
             case .hooks: "Hooks"
             case .subagents: "Subagents"
+            case .processes: "Processes"
             }
         }
 
@@ -44,6 +45,7 @@ struct SessionDetailView: View {
             case .context: "chart.xyaxis.line"
             case .hooks: "bolt"
             case .subagents: "person.2"
+            case .processes: "cpu"
             }
         }
     }
@@ -206,6 +208,16 @@ struct SessionDetailView: View {
 
     @ViewBuilder
     private func body(for state: LiveStore.ProfileState?) -> some View {
+        // Measured by the app, so it needs no profile.
+        if tab ?? initialTab == .processes {
+            ProcessesTab(session: store.session(id: sessionId))
+        } else {
+            profileTab(for: state)
+        }
+    }
+
+    @ViewBuilder
+    private func profileTab(for state: LiveStore.ProfileState?) -> some View {
         switch state {
         case .loaded(let profile):
             switch tab ?? initialTab {
@@ -220,6 +232,7 @@ struct SessionDetailView: View {
             case .context: ContextTab(profile: profile)
             case .hooks: HooksTab(profile: profile)
             case .subagents: SubagentsTab(profile: profile, focused: focusedSubagent)
+            case .processes: ProcessesTab(session: store.session(id: sessionId))
             }
         case .failed(let message):
             EmptyTabNote(symbol: "exclamationmark.triangle", text: message)

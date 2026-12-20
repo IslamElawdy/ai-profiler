@@ -12,6 +12,7 @@ struct PopoverView: View {
     @Environment(LiveStore.self) private var store
     @Environment(\.openSettings) private var openSettings
     @AppStorage("earlierCollapsed") private var earlierCollapsed = false
+    @AppStorage("leftoversCollapsed") private var leftoversCollapsed = true
 
     var body: some View {
         VStack(spacing: 0) {
@@ -36,6 +37,7 @@ struct PopoverView: View {
         // "Needs you" and "Running" changes the rows' heights too.
         (store.snapshot?.sessions ?? []).map { "\($0.id):\($0.state.rawValue)" }
             + [store.snapshot?.hooksInstalled == false ? "hint" : "", "\(earlierCollapsed)", "\(store.snapshot == nil)"]
+            + store.leftovers.map(\.id) + ["\(leftoversCollapsed)"]
     }
 
     // MARK: Header
@@ -117,6 +119,9 @@ struct PopoverView: View {
                         sectionTitle("Running")
                         ForEach(sections.running) { row($0, now: context.date).id("live-\($0.id)") }
                     }
+                    // Above the ended sessions: below a long "Earlier today"
+                    // it would be out of sight, and it is about now.
+                    if !store.leftovers.isEmpty { leftoverSection(now: context.date) }
                     if !ended.isEmpty {
                         collapsibleTitle("Earlier today", count: ended.count, collapsed: $earlierCollapsed)
                         if !earlierCollapsed {
@@ -158,7 +163,46 @@ struct PopoverView: View {
             .padding(.bottom, 2)
     }
 
-    private func collapsibleTitle(_ text: String, count: Int, collapsed: Binding<Bool>) -> some View {
+    /// Processes sessions left running, collapsed by default: the title
+    /// alone says how many and how much memory they hold.
+    @ViewBuilder
+    private func leftoverSection(now: Date) -> some View {
+        let leftovers = store.leftovers
+        let memory = leftovers.reduce(0) { $0 + ($1.usage?.memoryMb ?? 0) }
+        collapsibleTitle(
+            "Leftover processes",
+            count: leftovers.count,
+            collapsed: $leftoversCollapsed,
+            detail: "\(leftovers.count) · \(Format.memory(mb: memory))"
+        )
+        if !leftoversCollapsed {
+            ForEach(leftovers) { item in
+                LeftoverRow(item: item, now: now) {
+                    Actions.confirmEnd([item.leftover], memoryMb: item.usage?.memoryMb ?? 0) {
+                        store.end([item.leftover])
+                    }
+                }
+            }
+            if leftovers.count > 1 {
+                HStack {
+                    Spacer()
+                    Button("End All…") {
+                        Actions.confirmEnd(leftovers.map(\.leftover), memoryMb: memory) {
+                            store.end(leftovers.map(\.leftover))
+                        }
+                    }
+                    .buttonStyle(.link)
+                    .font(.system(size: 11))
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+            }
+        }
+    }
+
+    /// `detail`, when given, shows in place of the count whether or not the
+    /// section is collapsed.
+    private func collapsibleTitle(_ text: String, count: Int, collapsed: Binding<Bool>, detail: String? = nil) -> some View {
         Button {
             collapsed.wrappedValue.toggle()
         } label: {
@@ -167,7 +211,11 @@ struct PopoverView: View {
                     .font(.system(size: 8, weight: .bold))
                     .rotationEffect(.degrees(collapsed.wrappedValue ? 0 : 90))
                 Text(text.uppercased())
-                if collapsed.wrappedValue { Text("· \(count)") }
+                if let detail {
+                    Text("· \(detail)")
+                } else if collapsed.wrappedValue {
+                    Text("· \(count)")
+                }
                 Spacer()
             }
             .font(.system(size: 10, weight: .semibold))
