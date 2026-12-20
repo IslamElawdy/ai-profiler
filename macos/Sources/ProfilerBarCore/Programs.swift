@@ -123,20 +123,36 @@ public struct ProgramSampler: Sendable {
 
         for entry in table where !entry.isZombie {
             guard let current = counters(entry.pid) else {
-                unreadable += 1
+                // Another user's process; one of the user's own that is
+                // missing here has just exited.
+                if entry.uid != getuid() { unreadable += 1 }
                 continue
             }
             let cached = paths[entry.pid].flatMap { $0.startedAt == entry.startedAt ? $0 : nil }
             let executable = cached ?? (entry.startedAt, Self.groupingPath(pid: entry.pid, path: path, responsible: responsible))
-            knownPaths[entry.pid] = executable
+            // xpcproxy is what a system service runs as for the moment
+            // before it becomes itself: never kept, or the service would stay
+            // grouped under that name until it exits.
+            if executable.path != Self.serviceLauncher { knownPaths[entry.pid] = executable }
             let program = ProgramGrouping.program(path: executable.path, name: entry.name)
 
             var group = groups[program.id] ?? Group(program: program)
             group.count += 1
             group.footprint += current.footprintBytes
-            seen[entry.pid] = Seen(startedAt: entry.startedAt, cpuNs: current.cpuNs, gpuNs: current.gpuNs)
+            // GPU time that went backwards is a failed read (the process was
+            // missing from the GPU walk): unknown this interval, and the last
+            // good figure stays the baseline, or the next read would count
+            // the process's whole GPU time as this interval's.
+            let before = previous[entry.pid]
+            let failedGPURead = before.map { seen in
+                seen.startedAt == entry.startedAt && (current.gpuNs ?? 0) < (seen.gpuNs ?? 0)
+            } ?? false
+            seen[entry.pid] = Seen(
+                startedAt: entry.startedAt,
+                cpuNs: current.cpuNs,
+                gpuNs: failedGPURead ? before?.gpuNs : current.gpuNs
+            )
             if let windowStart {
-                let before = previous[entry.pid]
                 group.cpuNs += ProcessUsageSampler.timeInWindow(
                     current: current.cpuNs,
                     startedAt: entry.startedAt,
@@ -145,7 +161,7 @@ public struct ProgramSampler: Sendable {
                 ) ?? 0
                 // Seen last time without its GPU read: unknown this interval,
                 // or its whole GPU time would show as a spike.
-                if let gpu = current.gpuNs, before == nil || before?.gpuNs != nil,
+                if !failedGPURead, let gpu = current.gpuNs, before == nil || before?.gpuNs != nil,
                    let used = ProcessUsageSampler.timeInWindow(
                        current: gpu,
                        startedAt: entry.startedAt,
@@ -180,6 +196,8 @@ public struct ProgramSampler: Sendable {
         }
         return ProgramList(programs: programs, unreadable: unreadable)
     }
+
+    private static let serviceLauncher = "/usr/libexec/xpcproxy"
 
     /// The executable a process is grouped by: its own, or for a system
     /// service outside any app (a `.xpc` bundle), its responsible app's.

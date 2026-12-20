@@ -45,6 +45,12 @@ final class SystemMonitor {
         }
         guard timer == nil else { return }
         sampleTotals()
+        // The CPU figure needs a second reading: a second later, not a whole
+        // interval, so the ring fills while the popover is still being read.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            guard let self, self.timer != nil else { return }
+            self.sampleTotals()
+        }
         let timer = Timer(timeInterval: Self.interval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
@@ -67,7 +73,14 @@ final class SystemMonitor {
         guard cardWatchers == 0, programWatchers == 0 else { return }
         timer?.invalidate()
         timer = nil
+        // Nothing carries over to the next look: the history would join
+        // glances hours apart into one "last minute", and the CPU figure
+        // would show the last glance's until the first new interval ends.
         lastTicks = nil
+        cpuPct = nil
+        memoryHistory = RecentValues(capacity: Self.historyLength)
+        cpuHistory = RecentValues(capacity: Self.historyLength)
+        gpuHistory = RecentValues(capacity: Self.historyLength)
     }
 
     /// Two samples a second apart, for `--render-png`.

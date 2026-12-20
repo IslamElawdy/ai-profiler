@@ -105,9 +105,9 @@ public enum ThisMacText {
     /// The AI sessions' part of the totals: "AI sessions 1.4 GB · CPU 150%",
     /// summed over the live sessions only, like the menu bar.
     public static func aiShare(snapshot: LiveSnapshot?, scale: CPUScale, cores: Int = CPUScale.cores) -> String {
-        guard let snapshot,
-              let memory = MenuBarText.liveSum(snapshot, { $0.rssMb.map(Double.init) })
-        else { return "No AI session running" }
+        guard let snapshot, MenuBarText.liveSum(snapshot, { _ in 0 }) != nil else { return "No AI session running" }
+        // Live but not measured yet (the first snapshot, or no process found).
+        guard let memory = MenuBarText.liveSum(snapshot, { $0.rssMb.map(Double.init) }) else { return "AI sessions –" }
         let cpu = MenuBarText.liveSum(snapshot, \.cpuPct).map { " · " + scale.text($0, cores: cores) } ?? ""
         return "AI sessions " + Format.memory(mb: Int(memory)) + cpu
     }

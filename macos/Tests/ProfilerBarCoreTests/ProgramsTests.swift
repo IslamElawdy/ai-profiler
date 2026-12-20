@@ -177,3 +177,40 @@ private func usage(_ name: String, cpu: Double?, memory: Int, gpu: Double? = nil
     #expect(ProgramColumn.memory.startsDescending)
     #expect(!ProgramColumn.name.startsDescending)
 }
+
+@Test func aMissedGPUReadIsNoSpike() {
+    var sampler = ProgramSampler()
+    let node = [ProcessEntry(pid: 20, ppid: 1, startedAt: 100, name: "node")]
+    var gpu: UInt64 = 60_000_000_000
+    let counters: (Int32) -> ProcessCounters? = { _ in ProcessCounters(cpuNs: 0, footprintBytes: mb, gpuNs: gpu) }
+    _ = sampler.sample(table: node, at: Date(timeIntervalSince1970: 1_000), counters: counters, path: paths)
+    gpu = 0 // the GPU read failed: the process is missing from the map
+    _ = sampler.sample(table: node, at: Date(timeIntervalSince1970: 1_002), counters: counters, path: paths)
+    gpu = 61_000_000_000
+    let list = sampler.sample(table: node, at: Date(timeIntervalSince1970: 1_004), counters: counters, path: paths)
+    // 1 s of GPU over the 4 s since the last good read, not its 61 s lifetime.
+    #expect((list.programs.first?.gpuPct ?? 0) <= 50)
+}
+
+@Test func aServiceStillStartingIsNotGroupedForGood() {
+    var sampler = ProgramSampler()
+    let table = [ProcessEntry(pid: 31, ppid: 1, startedAt: 100, name: "com.apple.WebKit.WebContent")]
+    var executable = "/usr/libexec/xpcproxy"
+    let read: (Int32) -> String? = { $0 == 30 ? "/Applications/Safari.app/Contents/MacOS/Safari" : executable }
+    let counters: (Int32) -> ProcessCounters? = { _ in ProcessCounters(cpuNs: 0, footprintBytes: mb) }
+    _ = sampler.sample(table: table, at: Date(timeIntervalSince1970: 1_000), counters: counters, path: read, responsible: { _ in 30 })
+    executable = webContent
+    let list = sampler.sample(table: table, at: Date(timeIntervalSince1970: 1_002), counters: counters, path: read, responsible: { _ in 30 })
+    #expect(list.programs.map(\.name) == ["Safari"])
+}
+
+@Test func onlyOtherUsersProcessesCountAsUnreadable() {
+    var sampler = ProgramSampler()
+    let table = [
+        ProcessEntry(pid: 20, ppid: 1, startedAt: 100, name: "node"),
+        ProcessEntry(pid: 40, ppid: 1, startedAt: 100, name: "WindowServer", uid: 88),
+    ]
+    // Both unreadable: 20 exited between the table and its counters.
+    let list = sampler.sample(table: table, at: Date(timeIntervalSince1970: 1_000), counters: { _ in nil }, path: paths)
+    #expect(list.unreadable == 1)
+}

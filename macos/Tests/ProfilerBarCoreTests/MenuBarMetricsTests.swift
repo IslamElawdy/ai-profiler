@@ -164,3 +164,8 @@ private let all = Set(MenuBarMetric.allCases)
     #expect(ThisMacText.percent(23.4) == "23%")
     #expect(ThisMacText.percent(nil) == "–")
 }
+
+@Test func liveSessionsNotYetMeasuredAreNotNone() throws {
+    let snap = try snapshot(sessions: [try session("a", "busy")])
+    #expect(ThisMacText.aiShare(snapshot: snap, scale: .perCore, cores: 10) == "AI sessions –")
+}
