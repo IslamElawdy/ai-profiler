@@ -1,0 +1,125 @@
+import Foundation
+import Testing
+@testable import ProfilerBarCore
+
+private let chromeHelper = "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/A/Helpers/Google Chrome Helper (Renderer).app/Contents/MacOS/Google Chrome Helper (Renderer)"
+
+@Test func anAppsHelpersGroupUnderTheOutermostApp() {
+    let program = ProgramGrouping.program(path: chromeHelper, name: "Google Chrome He")
+    #expect(program.name == "Google Chrome")
+    #expect(program.bundlePath == "/Applications/Google Chrome.app")
+    #expect(program.id == "/Applications/Google Chrome.app")
+}
+
+@Test func aToolOutsideAnAppGroupsByName() {
+    let program = ProgramGrouping.program(path: "/opt/homebrew/bin/node", name: "node")
+    #expect(program.name == "node")
+    #expect(program.bundlePath == nil)
+    #expect(program.id == "name:node")
+}
+
+@Test func noPathGroupsByName() {
+    let program = ProgramGrouping.program(path: nil, name: "launchd")
+    #expect(program.name == "launchd")
+    #expect(program.id == "name:launchd")
+}
+
+@Test func aiToolsAreRecognized() {
+    #expect(ProgramGrouping.isAITool("Claude"))
+    #expect(ProgramGrouping.isAITool("codex"))
+    #expect(ProgramGrouping.isAITool("ChatGPT"))
+    #expect(!ProgramGrouping.isAITool("Google Chrome"))
+}
+
+private let mb: UInt64 = 1_048_576
+
+/// Two Chrome helpers and one node; pid 40 belongs to another user.
+private let table = [
+    ProcessEntry(pid: 10, ppid: 1, startedAt: 100, name: "Google Chrome He"),
+    ProcessEntry(pid: 11, ppid: 10, startedAt: 100, name: "Google Chrome He"),
+    ProcessEntry(pid: 20, ppid: 1, startedAt: 100, name: "node"),
+    ProcessEntry(pid: 40, ppid: 1, startedAt: 100, name: "WindowServer", uid: 88),
+]
+
+private func paths(_ pid: Int32) -> String? {
+    pid == 20 ? "/opt/homebrew/bin/node" : pid == 40 ? nil : chromeHelper
+}
+
+@Test func theSamplerGroupsAndAddsUp() {
+    var sampler = ProgramSampler()
+    let counters: (Int32) -> ProcessCounters? = { pid in
+        switch pid {
+        case 10: ProcessCounters(cpuNs: 0, footprintBytes: 300 * mb)
+        case 11: ProcessCounters(cpuNs: 0, footprintBytes: 200 * mb)
+        case 20: ProcessCounters(cpuNs: 0, footprintBytes: 100 * mb)
+        default: nil
+        }
+    }
+    let list = sampler.sample(table: table, at: Date(timeIntervalSince1970: 1_000), counters: counters, path: paths)
+    #expect(list.programs.map(\.name) == ["Google Chrome", "node"])
+    #expect(list.programs[0].count == 2)
+    #expect(list.programs[0].memoryMb == 500)
+    #expect(list.programs[0].cpuPct == nil)
+    #expect(list.programs[1].memoryMb == 100)
+    #expect(list.unreadable == 1)
+}
+
+@Test func cpuIsTheDifferenceOverTheInterval() {
+    var sampler = ProgramSampler()
+    var cpu: UInt64 = 2_000_000_000
+    let counters: (Int32) -> ProcessCounters? = { pid in
+        pid == 20 ? ProcessCounters(cpuNs: cpu, footprintBytes: mb, gpuNs: cpu / 4) : nil
+    }
+    _ = sampler.sample(table: table, at: Date(timeIntervalSince1970: 1_000), counters: counters, path: paths)
+    cpu += 500_000_000
+    let list = sampler.sample(table: table, at: Date(timeIntervalSince1970: 1_001), counters: counters, path: paths)
+    let node = try? #require(list.programs.first { $0.name == "node" })
+    #expect(node?.cpuPct == 50.0)
+    #expect(node?.gpuPct == 12.5)
+}
+
+@Test func aReusedPidStartsFresh() {
+    var sampler = ProgramSampler()
+    let first = [ProcessEntry(pid: 20, ppid: 1, startedAt: 100, name: "node")]
+    _ = sampler.sample(table: first, at: Date(timeIntervalSince1970: 1_000), counters: { _ in
+        ProcessCounters(cpuNs: 1_000_000_000, footprintBytes: mb)
+    }, path: paths)
+    // Another process got pid 20; it started before the window, so its share
+    // of the window is unknown and it adds nothing rather than its lifetime.
+    let second = [ProcessEntry(pid: 20, ppid: 1, startedAt: 500, name: "node")]
+    let list = sampler.sample(table: second, at: Date(timeIntervalSince1970: 1_001), counters: { _ in
+        ProcessCounters(cpuNs: 90_000_000_000, footprintBytes: mb)
+    }, path: paths)
+    #expect(list.programs.first?.cpuPct == 0)
+}
+
+@Test func zombiesAreSkipped() {
+    var sampler = ProgramSampler()
+    let zombie = [ProcessEntry(pid: 20, ppid: 1, startedAt: 100, name: "node", isZombie: true)]
+    let list = sampler.sample(table: zombie, at: Date(timeIntervalSince1970: 1_000), counters: { _ in
+        ProcessCounters(cpuNs: 0, footprintBytes: 0)
+    }, path: paths)
+    #expect(list.programs.isEmpty)
+    #expect(list.unreadable == 0)
+}
+
+@Test func filterMatchesNameIgnoringCase() {
+    let list = ProgramList(programs: [
+        ProgramUsage(id: "a", name: "Google Chrome", bundlePath: nil, count: 1, cpuPct: nil, memoryMb: 1, gpuPct: nil, isAITool: false),
+        ProgramUsage(id: "b", name: "node", bundlePath: nil, count: 1, cpuPct: nil, memoryMb: 1, gpuPct: nil, isAITool: false),
+    ], unreadable: 0)
+    #expect(list.filtered("CHROME").map(\.id) == ["a"])
+    #expect(list.filtered("  ").map(\.id) == ["a", "b"])
+}
+
+@Test func thisMacsProgramsIncludeThisTestRunner() {
+    var sampler = ProgramSampler()
+    let list = sampler.sample(
+        table: SystemProcesses.table(),
+        at: Date(),
+        counters: { SystemProcesses.counters(pid: $0) },
+        path: SystemProcesses.path(pid:)
+    )
+    #expect(list.programs.count > 5)
+    #expect(list.programs.contains { $0.memoryMb > 0 })
+}

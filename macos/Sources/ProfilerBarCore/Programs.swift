@@ -1,0 +1,192 @@
+import Darwin
+import Foundation
+
+/// One program and what all its processes use together: an app with its
+/// helpers ("Google Chrome" ×21), or every process of one name outside an
+/// app ("node" ×14).
+public struct ProgramUsage: Identifiable, Equatable, Sendable {
+    /// The app bundle's path, or "name:" and the process name.
+    public let id: String
+    public let name: String
+    /// The outermost app bundle, for its icon; nil outside an app.
+    public let bundlePath: String?
+    public let count: Int
+    /// Average CPU over the sampling interval, 100 is one core; nil on the
+    /// first sample.
+    public let cpuPct: Double?
+    public let memoryMb: Int
+    /// GPU time over the interval as a share of it; nil on the first sample
+    /// and when the GPU was not read.
+    public let gpuPct: Double?
+    public let isAITool: Bool
+
+    public init(
+        id: String, name: String, bundlePath: String?, count: Int,
+        cpuPct: Double?, memoryMb: Int, gpuPct: Double?, isAITool: Bool
+    ) {
+        self.id = id
+        self.name = name
+        self.bundlePath = bundlePath
+        self.count = count
+        self.cpuPct = cpuPct
+        self.memoryMb = memoryMb
+        self.gpuPct = gpuPct
+        self.isAITool = isAITool
+    }
+}
+
+/// Every program this app can measure, plus how many processes it could
+/// not: other users' processes (system services) without admin rights.
+public struct ProgramList: Equatable, Sendable {
+    /// Most memory first, then by name.
+    public let programs: [ProgramUsage]
+    public let unreadable: Int
+
+    public init(programs: [ProgramUsage], unreadable: Int) {
+        self.programs = programs
+        self.unreadable = unreadable
+    }
+
+    /// The programs whose name contains `query`, ignoring case; all of
+    /// them for an empty query.
+    public func filtered(_ query: String) -> [ProgramUsage] {
+        let query = query.trimmingCharacters(in: .whitespaces)
+        guard !query.isEmpty else { return programs }
+        return programs.filter { $0.name.localizedCaseInsensitiveContains(query) }
+    }
+}
+
+public enum ProgramGrouping {
+    /// Which program a process belongs to: the outermost `.app` in its
+    /// executable's path, so Chrome's helper apps nested inside Chrome count
+    /// as Chrome; outside an app, its process name.
+    public static func program(path: String?, name: String) -> (id: String, name: String, bundlePath: String?) {
+        if let path, let range = path.range(of: ".app/") {
+            let bundle = String(path[..<range.lowerBound]) + ".app"
+            let appName = ((bundle as NSString).lastPathComponent as NSString).deletingPathExtension
+            if !appName.isEmpty { return (bundle, appName, bundle) }
+        }
+        return ("name:" + name, name, nil)
+    }
+
+    /// The AI tools this app follows: the Claude and ChatGPT apps, Claude
+    /// Code's `claude` and Codex's `codex`.
+    public static func isAITool(_ name: String) -> Bool {
+        ["claude", "codex", "chatgpt"].contains(name.lowercased())
+    }
+}
+
+/// Measures every process on each call and groups them into programs. CPU
+/// and GPU are the time each process used since the previous call, so the
+/// first call has memory only.
+public struct ProgramSampler: Sendable {
+    private struct Seen: Sendable {
+        let startedAt: TimeInterval
+        let cpuNs: UInt64
+        let gpuNs: UInt64?
+    }
+
+    private struct Group {
+        var program: (id: String, name: String, bundlePath: String?)
+        var count = 0
+        var footprint: UInt64 = 0
+        var cpuNs: UInt64 = 0
+        var gpuNs: UInt64 = 0
+        var gpuKnown = false
+    }
+
+    private var previous: [Int32: Seen] = [:]
+    private var previousAt: Date?
+    /// Executable paths by pid, kept while the same process holds the pid:
+    /// a path never changes, and reading 300 of them every 2 seconds would.
+    private var paths: [Int32: (startedAt: TimeInterval, path: String?)] = [:]
+
+    public init() {}
+
+    public mutating func sample(
+        table: [ProcessEntry],
+        at now: Date,
+        counters: (Int32) -> ProcessCounters?,
+        path: (Int32) -> String?
+    ) -> ProgramList {
+        let windowStart = previousAt.map(\.timeIntervalSince1970)
+        let seconds = previousAt.map { now.timeIntervalSince($0) } ?? 0
+        var seen: [Int32: Seen] = [:]
+        var knownPaths: [Int32: (startedAt: TimeInterval, path: String?)] = [:]
+        var groups: [String: Group] = [:]
+        var unreadable = 0
+
+        for entry in table where !entry.isZombie {
+            guard let current = counters(entry.pid) else {
+                unreadable += 1
+                continue
+            }
+            let cached = paths[entry.pid].flatMap { $0.startedAt == entry.startedAt ? $0 : nil }
+            let executable = cached ?? (entry.startedAt, path(entry.pid))
+            knownPaths[entry.pid] = executable
+            let program = ProgramGrouping.program(path: executable.path, name: entry.name)
+
+            var group = groups[program.id] ?? Group(program: program)
+            group.count += 1
+            group.footprint += current.footprintBytes
+            seen[entry.pid] = Seen(startedAt: entry.startedAt, cpuNs: current.cpuNs, gpuNs: current.gpuNs)
+            if let windowStart {
+                let before = previous[entry.pid]
+                group.cpuNs += ProcessUsageSampler.timeInWindow(
+                    current: current.cpuNs,
+                    startedAt: entry.startedAt,
+                    previous: before.map { ($0.startedAt, $0.cpuNs) },
+                    windowStart: windowStart
+                ) ?? 0
+                // Seen last time without its GPU read: unknown this interval,
+                // or its whole GPU time would show as a spike.
+                if let gpu = current.gpuNs, before == nil || before?.gpuNs != nil,
+                   let used = ProcessUsageSampler.timeInWindow(
+                       current: gpu,
+                       startedAt: entry.startedAt,
+                       previous: before.flatMap { seen in seen.gpuNs.map { (seen.startedAt, $0) } },
+                       windowStart: windowStart
+                   ) {
+                    group.gpuNs += used
+                    group.gpuKnown = true
+                }
+            }
+            groups[program.id] = group
+        }
+
+        previous = seen
+        previousAt = now
+        paths = knownPaths
+
+        let programs = groups.values.map { group in
+            ProgramUsage(
+                id: group.program.id,
+                name: group.program.name,
+                bundlePath: group.program.bundlePath,
+                count: group.count,
+                cpuPct: seconds > 0 ? Self.percent(group.cpuNs, of: seconds) : nil,
+                memoryMb: Int((Double(group.footprint) / 1_048_576).rounded()),
+                gpuPct: seconds > 0 && group.gpuKnown ? Self.percent(group.gpuNs, of: seconds) : nil,
+                isAITool: ProgramGrouping.isAITool(group.program.name)
+            )
+        }
+        .sorted { a, b in
+            a.memoryMb != b.memoryMb ? a.memoryMb > b.memoryMb : a.name < b.name
+        }
+        return ProgramList(programs: programs, unreadable: unreadable)
+    }
+
+    /// Nanoseconds of work over an interval, in percent with one decimal.
+    private static func percent(_ ns: UInt64, of seconds: TimeInterval) -> Double {
+        (Double(ns) / 1e9 / seconds * 1_000).rounded() / 10
+    }
+}
+
+extension SystemProcesses {
+    /// The executable a process runs, or nil when it is gone.
+    public static func path(pid: Int32) -> String? {
+        var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+        guard proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 else { return nil }
+        return String(cString: buffer)
+    }
+}
