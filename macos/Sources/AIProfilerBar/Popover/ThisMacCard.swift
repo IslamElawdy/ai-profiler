@@ -131,7 +131,7 @@ private struct Gauge: View {
                 LoadHistory(values: history)
                     .fill(color.opacity(0.25))
                     .overlay(LoadHistory(values: history, closed: false).stroke(color, lineWidth: 1))
-                    .frame(height: 12)
+                    .frame(width: 64, height: 12)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

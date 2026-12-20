@@ -158,3 +158,22 @@ private let webContent = "/System/Library/Frameworks/WebKit.framework/Versions/A
     )
     #expect(list.programs.map(\.name) == ["Google Chrome"])
 }
+
+private func usage(_ name: String, cpu: Double?, memory: Int, gpu: Double? = nil) -> ProgramUsage {
+    ProgramUsage(id: name, name: name, bundlePath: nil, count: 1, cpuPct: cpu, memoryMb: memory, gpuPct: gpu, isAITool: false)
+}
+
+@Test func sortingPutsUnknownLastAndBreaksTiesByName() {
+    let programs = [usage("b", cpu: 5, memory: 10), usage("a", cpu: 5, memory: 30), usage("c", cpu: nil, memory: 20)]
+    #expect(ProgramColumn.cpu.sorted(programs, descending: true).map(\.name) == ["a", "b", "c"])
+    #expect(ProgramColumn.cpu.sorted(programs, descending: false).map(\.name) == ["a", "b", "c"])
+    #expect(ProgramColumn.memory.sorted(programs, descending: true).map(\.name) == ["a", "c", "b"])
+    #expect(ProgramColumn.name.sorted(programs, descending: false).map(\.name) == ["a", "b", "c"])
+    #expect(ProgramColumn.name.sorted(programs, descending: true).map(\.name) == ["c", "b", "a"])
+    #expect(ProgramColumn.gpu.sorted(programs, descending: true).map(\.name) == ["a", "b", "c"])
+}
+
+@Test func aNewColumnStartsWithTheLargestFirst() {
+    #expect(ProgramColumn.memory.startsDescending)
+    #expect(!ProgramColumn.name.startsDescending)
+}

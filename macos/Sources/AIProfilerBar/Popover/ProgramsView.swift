@@ -7,29 +7,32 @@ import SwiftUI
 struct ProgramsView: View {
     @AppStorage(SettingsKey.cpuScale) private var cpuScale = CPUScale.default.rawValue
     @State private var query = ""
-    @State private var sortOrder = [KeyPathComparator(\ProgramUsage.memoryMb, order: .reverse)]
+    @State private var column = ProgramColumn.memory
+    @State private var descending = true
     private var monitor: SystemMonitor { .shared }
+
+    /// Widths of the figure columns; the program name takes the rest.
+    private static let cpuWidth: CGFloat = 70
+    private static let memoryWidth: CGFloat = 80
+    private static let gpuWidth: CGFloat = 60
 
     var body: some View {
         VStack(spacing: 0) {
             totals
             Divider()
-            Table(rows, sortOrder: $sortOrder) {
-                TableColumn("Program", value: \.name) { program in
-                    ProgramNameCell(program: program)
+            header
+            Divider()
+            // Plain SwiftUI rather than `Table`: a table backed by AppKit
+            // builds a view for every row an accessibility client asks for,
+            // and with all rows changing every 2 seconds it kept gigabytes
+            // of them once a client had walked it.
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, program in
+                        row(program)
+                            .background(index.isMultiple(of: 2) ? Color.clear : Color.primary.opacity(0.04))
+                    }
                 }
-                TableColumn("CPU", value: \.cpuSortKey) { program in
-                    Text(cpuText(program.cpuPct)).monospacedDigit()
-                }
-                .width(min: 56, ideal: 64, max: 90)
-                TableColumn("Memory", value: \.memoryMb) { program in
-                    Text(Format.memory(mb: program.memoryMb)).monospacedDigit()
-                }
-                .width(min: 64, ideal: 76, max: 100)
-                TableColumn("GPU", value: \.gpuSortKey) { program in
-                    Text(gpuText(program.gpuPct)).monospacedDigit()
-                }
-                .width(min: 48, ideal: 56, max: 80)
             }
             Divider()
             footer
@@ -41,7 +44,59 @@ struct ProgramsView: View {
     }
 
     private var rows: [ProgramUsage] {
-        (monitor.programs?.filtered(query) ?? []).sorted(using: sortOrder)
+        column.sorted(monitor.programs?.filtered(query) ?? [], descending: descending)
+    }
+
+    private var header: some View {
+        HStack(spacing: 0) {
+            sortButton("Program", .name).frame(maxWidth: .infinity, alignment: .leading)
+            sortButton("CPU", .cpu).frame(width: Self.cpuWidth, alignment: .trailing)
+            sortButton("Memory", .memory).frame(width: Self.memoryWidth, alignment: .trailing)
+            sortButton("GPU", .gpu).frame(width: Self.gpuWidth, alignment: .trailing)
+        }
+        .font(.system(size: 11, weight: .semibold))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 5)
+    }
+
+    private func sortButton(_ title: String, _ target: ProgramColumn) -> some View {
+        Button {
+            if column == target {
+                descending.toggle()
+            } else {
+                column = target
+                descending = target.startsDescending
+            }
+        } label: {
+            HStack(spacing: 3) {
+                Text(title)
+                if column == target {
+                    Image(systemName: descending ? "chevron.down" : "chevron.up").font(.system(size: 8, weight: .bold))
+                }
+            }
+            .foregroundStyle(column == target ? .primary : .secondary)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(column == target ? "\(title), sorted \(descending ? "descending" : "ascending")" : "Sort by \(title)")
+    }
+
+    private func row(_ program: ProgramUsage) -> some View {
+        HStack(spacing: 0) {
+            ProgramNameCell(program: program).frame(maxWidth: .infinity, alignment: .leading)
+            Text(cpuText(program.cpuPct)).frame(width: Self.cpuWidth, alignment: .trailing)
+            Text(Format.memory(mb: program.memoryMb)).frame(width: Self.memoryWidth, alignment: .trailing)
+            Text(gpuText(program.gpuPct)).frame(width: Self.gpuWidth, alignment: .trailing)
+        }
+        .font(.system(size: 12))
+        .monospacedDigit()
+        .padding(.horizontal, 12)
+        .frame(height: 24)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(
+            "\(program.name)\(program.count > 1 ? ", \(program.count) processes" : "")\(program.isAITool ? ", AI tool" : ""), "
+                + "CPU \(cpuText(program.cpuPct)), memory \(Format.memory(mb: program.memoryMb)), GPU \(gpuText(program.gpuPct))"
+        )
     }
 
     private var totals: some View {
@@ -142,11 +197,4 @@ private enum AppIcons {
         cache[bundlePath] = icon
         return icon
     }
-}
-
-private extension ProgramUsage {
-    /// Unknown sorts below zero, so a program still without a figure ends
-    /// up at the bottom of a "most first" column.
-    var cpuSortKey: Double { cpuPct ?? -1 }
-    var gpuSortKey: Double { gpuPct ?? -1 }
 }

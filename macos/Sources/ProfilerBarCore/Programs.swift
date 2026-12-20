@@ -228,3 +228,39 @@ extension SystemProcesses {
         return String(cString: buffer)
     }
 }
+
+/// A column of the Programs window, and how it orders the programs.
+public enum ProgramColumn: String, CaseIterable, Sendable {
+    case name, cpu, memory, gpu
+
+    /// Figures start with the largest first; names from A.
+    public var startsDescending: Bool { self != .name }
+
+    /// Ordered by this column. A program without a figure yet goes last
+    /// either way, and ties go by name.
+    public func sorted(_ programs: [ProgramUsage], descending: Bool) -> [ProgramUsage] {
+        programs.sorted { a, b in
+            if self == .name {
+                let order = a.name.localizedStandardCompare(b.name)
+                return order != .orderedSame ? (order == .orderedAscending) != descending : a.id < b.id
+            }
+            switch (figure(a), figure(b)) {
+            case (nil, nil): break
+            case (nil, _): return false
+            case (_, nil): return true
+            case let (x?, y?) where x != y: return descending ? x > y : x < y
+            default: break
+            }
+            return a.name.localizedStandardCompare(b.name) == .orderedAscending
+        }
+    }
+
+    private func figure(_ program: ProgramUsage) -> Double? {
+        switch self {
+        case .name: nil
+        case .cpu: program.cpuPct
+        case .memory: Double(program.memoryMb)
+        case .gpu: program.gpuPct
+        }
+    }
+}
