@@ -73,12 +73,10 @@ struct SessionRow: View {
                                 .layoutPriority(1)
                         }
                         Spacer(minLength: 0)
-                        let scale = CPUScale(rawValue: cpuScale) ?? .default
-                        if let usage = session.usageLabel(cpu: scale),
+                        if !usageOnOwnLine, let usage = session.usageLabel(cpu: scale),
                            let compact = session.usageLabel(cpu: scale, showingCores: false)
                         {
-                            // A row that also names a running tool is short of
-                            // room: the core count goes first, memory stays.
+                            // Short of room, the core count goes before memory.
                             ViewThatFits(in: .horizontal) {
                                 usageText(usage)
                                 usageText(compact)
@@ -101,6 +99,16 @@ struct SessionRow: View {
                         .fixedSize()
                         .help("More")
                     }
+                    // A working session's line above carries its running tool
+                    // and leaves no room: CPU, cores and memory get a line of
+                    // their own for as long as it works, so the row does not
+                    // change height with every tool call.
+                    if usageOnOwnLine, let usage = session.usageLabel(cpu: scale) {
+                        HStack {
+                            Spacer(minLength: 0)
+                            usageText(usage)
+                        }
+                    }
                 }
             }
         }
@@ -110,6 +118,11 @@ struct SessionRow: View {
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
     }
+
+    private var scale: CPUScale { CPUScale(rawValue: cpuScale) ?? .default }
+
+    /// A working session's bottom line carries its running tool.
+    private var usageOnOwnLine: Bool { session.state == .busy }
 
     /// CPU and memory as the row shows them; one line, never wrapped.
     private func usageText(_ text: String) -> some View {
