@@ -73,12 +73,16 @@ struct SessionRow: View {
                                 .layoutPriority(1)
                         }
                         Spacer(minLength: 0)
-                        if let usage = session.usageLabel(cpu: CPUScale(rawValue: cpuScale) ?? .default) {
-                            Text(usage)
-                                .font(.system(size: 10))
-                                .foregroundStyle(.secondary)
-                                .monospacedDigit()
-                                .lineLimit(1)
+                        let scale = CPUScale(rawValue: cpuScale) ?? .default
+                        if let usage = session.usageLabel(cpu: scale),
+                           let compact = session.usageLabel(cpu: scale, showingCores: false)
+                        {
+                            // A row that also names a running tool is short of
+                            // room: the core count goes first, memory stays.
+                            ViewThatFits(in: .horizontal) {
+                                usageText(usage)
+                                usageText(compact)
+                            }
                         }
                         if let goToChat {
                             Button(action: goToChat) { Text("Go to Chat").fixedSize() }
@@ -105,6 +109,15 @@ struct SessionRow: View {
         .background(hovering ? Color.primary.opacity(0.06) : .clear, in: RoundedRectangle(cornerRadius: 6))
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
+    }
+
+    /// CPU and memory as the row shows them; one line, never wrapped.
+    private func usageText(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 10))
+            .foregroundStyle(.secondary)
+            .monospacedDigit()
+            .lineLimit(1)
     }
 
     private var details: String {

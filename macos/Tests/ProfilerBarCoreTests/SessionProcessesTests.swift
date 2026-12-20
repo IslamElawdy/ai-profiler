@@ -94,8 +94,8 @@ private let rolloutB = "rollout-2026-12-20T11-00-00-bbbb.jsonl"
     ])
     let measured = snap.withProcesses(holders: [rolloutA: 500, rolloutB: 500])
         .withUsage([500: TreeUsage(cpuPct: 12.4, memoryMb: 512), 100: TreeUsage(cpuPct: 3, memoryMb: 90)])
-    #expect(measured.sessions[0].usageLabel == "CPU 12% · 512 MB · shared")
-    #expect(measured.sessions[2].usageLabel == "CPU 3% · 90 MB")
+    #expect(measured.sessions[0].usageLabel == "CPU 12% · 0.1 cores · 512 MB · shared")
+    #expect(measured.sessions[2].usageLabel == "CPU 3% · 0.0 cores · 90 MB")
     #expect(snap.sessions[2].usageLabel == nil)
 }
 
@@ -111,8 +111,8 @@ private let rolloutB = "rollout-2026-12-20T11-00-00-bbbb.jsonl"
 @Test func usageLabelFollowsTheCPUScale() throws {
     let snap = try snapshot([session("claude", source: "cli", state: "busy", pid: 100)])
     let measured = snap.withProcesses(holders: [:]).withUsage([100: TreeUsage(cpuPct: 250, memoryMb: 90)])
-    #expect(measured.sessions[0].usageLabel(cpu: .perCore, cores: 10) == "CPU 250% · 90 MB")
-    #expect(measured.sessions[0].usageLabel(cpu: .wholeMac, cores: 10) == "CPU 25% · 90 MB")
+    #expect(measured.sessions[0].usageLabel(cpu: .perCore, cores: 10) == "CPU 250% · 2.5 cores · 90 MB")
+    #expect(measured.sessions[0].usageLabel(cpu: .wholeMac, cores: 10) == "CPU 25% · 2.5 cores · 90 MB")
 }
 
 @Test func performanceCoreShareReachesTheSession() throws {
@@ -120,4 +120,33 @@ private let rolloutB = "rollout-2026-12-20T11-00-00-bbbb.jsonl"
     let measured = snap.withProcesses(holders: [:])
         .withUsage([100: TreeUsage(cpuPct: 150, memoryMb: 1, pCorePct: 100)])
     #expect(measured.sessions[0].pCorePct == 100)
+}
+
+private func measured(cpu: Double, pCore: Double?) throws -> LiveSession {
+    let snap = try snapshot([session("claude", source: "cli", state: "busy", pid: 100)])
+    return snap.withProcesses(holders: [:])
+        .withUsage([100: TreeUsage(cpuPct: cpu, memoryMb: 90, pCorePct: pCore)])
+        .sessions[0]
+}
+
+@Test func detailUsageLabelSplitsPerformanceAndEfficiencyCores() throws {
+    let live = try measured(cpu: 250, pCore: 180)
+    #expect(live.detailUsageLabel(cpu: .perCore, cores: 10) == "CPU 250% · P-cores 180% · E-cores 70% · 90 MB")
+    #expect(live.detailUsageLabel(cpu: .wholeMac, cores: 10) == "CPU 25% · P-cores 18% · E-cores 7% · 90 MB")
+}
+
+@Test func detailUsageLabelLeavesTheSplitOutWhenUnknown() throws {
+    let live = try measured(cpu: 250, pCore: nil)
+    #expect(live.detailUsageLabel(cpu: .perCore, cores: 10) == "CPU 250% · 90 MB")
+}
+
+@Test func detailUsageLabelNeverShowsNegativeEfficiencyCores() throws {
+    let live = try measured(cpu: 100.4, pCore: 100.6)
+    #expect(live.detailUsageLabel(cpu: .perCore, cores: 10) == "CPU 100% · P-cores 100% · E-cores 0% · 90 MB")
+}
+
+@Test func usageLabelCanLeaveTheCoresOutWhenTheRowIsShortOfRoom() throws {
+    let live = try measured(cpu: 250, pCore: 180)
+    #expect(live.usageLabel(cpu: .perCore, cores: 10, showingCores: false) == "CPU 250% · 90 MB")
+    #expect(live.usageLabel(cpu: .perCore, cores: 10) == "CPU 250% · 2.5 cores · 90 MB")
 }

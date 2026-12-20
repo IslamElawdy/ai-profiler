@@ -89,7 +89,7 @@ struct SessionDetailView: View {
                     if let activity = live.activity { ActivityText(activity: activity) }
                 }
                 Spacer()
-                if let live, live.state.isLive, let usage = live.usageLabel(cpu: CPUScale(rawValue: cpuScale) ?? .default) {
+                if let live, live.state.isLive, let usage = live.detailUsageLabel(cpu: CPUScale(rawValue: cpuScale) ?? .default) {
                     Text(usage)
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
