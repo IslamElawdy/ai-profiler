@@ -4,6 +4,7 @@ import SwiftUI
 
 struct SessionRow: View {
     let session: LiveSession
+    @AppStorage(SettingsKey.cpuScale) private var cpuScale = CPUScale.default.rawValue
     let now: Date
     /// Set for a live session with a known pid: quits its process, after a
     /// confirmation, from the row's `⋯` menu.
@@ -72,7 +73,7 @@ struct SessionRow: View {
                                 .layoutPriority(1)
                         }
                         Spacer(minLength: 0)
-                        if let usage = session.usageLabel {
+                        if let usage = session.usageLabel(cpu: CPUScale(rawValue: cpuScale) ?? .default) {
                             Text(usage)
                                 .font(.system(size: 10))
                                 .foregroundStyle(.secondary)

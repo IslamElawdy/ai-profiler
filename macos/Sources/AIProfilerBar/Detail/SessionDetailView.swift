@@ -12,6 +12,7 @@ struct SessionDetailView: View {
     var initialTurn: Int?
     @Environment(LiveStore.self) private var store
     @State private var tab: Tab?
+    @AppStorage(SettingsKey.cpuScale) private var cpuScale = CPUScale.default.rawValue
     /// Set when a Task call is opened from the Tools tab, so the Subagents tab
     /// can scroll to that subagent instead of making the reader find it.
     @State private var focusedSubagent: String?
@@ -88,7 +89,7 @@ struct SessionDetailView: View {
                     if let activity = live.activity { ActivityText(activity: activity) }
                 }
                 Spacer()
-                if let live, live.state.isLive, let usage = live.usageLabel {
+                if let live, live.state.isLive, let usage = live.usageLabel(cpu: CPUScale(rawValue: cpuScale) ?? .default) {
                     Text(usage)
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)

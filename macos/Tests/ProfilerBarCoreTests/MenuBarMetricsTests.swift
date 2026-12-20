@@ -128,3 +128,21 @@ private let all = Set(MenuBarMetric.allCases)
     let usage: [[String: Any]] = [["accumulatedGPUTime": 5], ["accumulatedGPUTime": 7], ["API": "Metal"]]
     #expect(GPUTime.accumulatedNs(appUsage: usage) == 12)
 }
+
+@Test func showsCPUAsAShareOfTheWholeMac() throws {
+    let snap = try snapshot(sessions: [
+        try session("a", "busy", cpu: 300, rss: 500),
+        try session("b", "idle", cpu: 100, rss: 100),
+    ])
+    #expect(MenuBarText.make(snapshot: snap, metrics: [.cpu], cpu: .perCore, cores: 10) == "CPU 400%")
+    #expect(MenuBarText.make(snapshot: snap, metrics: [.cpu], cpu: .wholeMac, cores: 10) == "CPU 40%")
+    #expect(MenuBarText.make(snapshot: snap, metrics: [.cpu], cpu: .wholeMac, cores: 8) == "CPU 50%")
+}
+
+@Test func cpuScaleNamesWhatOneHundredPercentMeans() {
+    #expect(CPUScale.perCore.label(cores: 10) == "Per core, like Activity Monitor (100% = one core)")
+    #expect(CPUScale.wholeMac.label(cores: 10) == "Share of the whole Mac (100% = all 10 cores)")
+    #expect(CPUScale(rawValue: "nonsense") == nil)
+    #expect(CPUScale.default == .perCore)
+    #expect(CPUScale.wholeMac.percent(250, cores: 0) == 250)
+}

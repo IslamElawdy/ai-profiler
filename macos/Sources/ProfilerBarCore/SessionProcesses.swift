@@ -24,9 +24,12 @@ extension LiveSession {
     /// "CPU 12% · 512 MB", with " · shared" when other chats are measured
     /// through the same process; nil before there is a CPU figure. One text
     /// for the popover row and the detail window.
-    public var usageLabel: String? {
+    public var usageLabel: String? { usageLabel() }
+
+    /// The same text with CPU counted in `scale`.
+    public func usageLabel(cpu scale: CPUScale = .default, cores: Int = CPUScale.cores) -> String? {
         guard let cpu = cpuPct else { return nil }
-        return "CPU \(Int(cpu.rounded()))%"
+        return scale.text(cpu, cores: cores)
             + (rssMb.map { " · \($0) MB" } ?? "")
             + (sharesProcess == true ? " · shared" : "")
     }

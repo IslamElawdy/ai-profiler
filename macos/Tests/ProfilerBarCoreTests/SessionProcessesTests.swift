@@ -107,3 +107,10 @@ private let rolloutB = "rollout-2026-12-20T11-00-00-bbbb.jsonl"
     #expect(!line.contains("\n"))
     #expect(CollectorProcess.codexOpenCommand(files: []) == #"{"cmd":"codex-open","files":[]}"#)
 }
+
+@Test func usageLabelFollowsTheCPUScale() throws {
+    let snap = try snapshot([session("claude", source: "cli", state: "busy", pid: 100)])
+    let measured = snap.withProcesses(holders: [:]).withUsage([100: TreeUsage(cpuPct: 250, memoryMb: 90)])
+    #expect(measured.sessions[0].usageLabel(cpu: .perCore, cores: 10) == "CPU 250% · 90 MB")
+    #expect(measured.sessions[0].usageLabel(cpu: .wholeMac, cores: 10) == "CPU 25% · 90 MB")
+}

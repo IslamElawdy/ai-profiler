@@ -85,12 +85,17 @@ struct MenuBarLabel: View {
     let snapshot: LiveSnapshot?
     let failed: Bool
     @AppStorage(SettingsKey.menuBarMetrics) private var metrics = MenuBarSelection.encode(MenuBarSelection.default)
+    @AppStorage(SettingsKey.cpuScale) private var cpuScale = CPUScale.default.rawValue
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         MenuBarItem(
             icon: MenuBarIcon.current(snapshot: snapshot, failed: failed),
-            text: MenuBarText.make(snapshot: snapshot, metrics: MenuBarSelection.decode(metrics))
+            text: MenuBarText.make(
+                snapshot: snapshot,
+                metrics: MenuBarSelection.decode(metrics),
+                cpu: CPUScale(rawValue: cpuScale) ?? .default
+            )
         )
             // The label is the one view that is always rendered, so this is where
             // the store picks up SwiftUI's window opener for the AppKit delegate.

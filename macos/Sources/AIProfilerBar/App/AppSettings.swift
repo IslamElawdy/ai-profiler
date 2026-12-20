@@ -14,6 +14,8 @@ enum SettingsKey {
     static let menuBarMetrics = "menuBarMetrics"
     /// Older versions: one choice of four; read once to carry it over.
     static let legacyMenuBarStyle = "menuBarStyle"
+    /// How CPU figures are counted, as a `CPUScale` raw value.
+    static let cpuScale = "cpuScale"
     /// Not a setting the user sees: `ReleaseHistory`, as JSON.
     static let releaseHistory = "releaseHistory"
 }
@@ -32,6 +34,7 @@ enum AppSettings {
             SettingsKey.autoReleaseMinimumRssMb: release.minimumRssMb,
             SettingsKey.autoReleaseScope: release.scope.rawValue,
             SettingsKey.notifyAutoRelease: true,
+            SettingsKey.cpuScale: CPUScale.default.rawValue,
         ])
         let defaults = UserDefaults.standard
         if defaults.string(forKey: SettingsKey.menuBarMetrics) == nil {
