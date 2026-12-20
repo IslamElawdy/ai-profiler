@@ -27,6 +27,7 @@ struct SettingsView: View {
 
     @AppStorage(SettingsKey.menuBarMetrics) private var menuBarMetrics = MenuBarSelection.encode(MenuBarSelection.default)
     @AppStorage(SettingsKey.cpuScale) private var cpuScale = CPUScale.default.rawValue
+    @AppStorage(SettingsKey.showThisMac) private var showThisMac = true
     @AppStorage(SettingsKey.notifyFinished) private var notifyFinished = true
     @AppStorage(SettingsKey.notifyPermission) private var notifyPermission = true
     @AppStorage(SettingsKey.finishedThresholdSeconds) private var finishedThreshold = 60.0
@@ -159,6 +160,7 @@ struct SettingsView: View {
             }
 
             Section("General") {
+                Toggle("Show This Mac on the home page", isOn: $showThisMac)
                 Toggle("Launch at login", isOn: $launchAtLogin)
                     .onChange(of: launchAtLogin) { _, enabled in setLaunchAtLogin(enabled) }
                 if let loginError {

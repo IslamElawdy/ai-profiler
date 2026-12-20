@@ -13,11 +13,17 @@ struct PopoverView: View {
     @Environment(\.openSettings) private var openSettings
     @AppStorage("earlierCollapsed") private var earlierCollapsed = false
     @AppStorage("leftoversCollapsed") private var leftoversCollapsed = true
+    @AppStorage(SettingsKey.showThisMac) private var showThisMac = true
+    @AppStorage(SettingsKey.thisMacCollapsed) private var thisMacCollapsed = false
 
     var body: some View {
         VStack(spacing: 0) {
             header
             Divider()
+            if showThisMac {
+                ThisMacCard()
+                Divider()
+            }
             content
             Divider()
             footer
@@ -37,7 +43,7 @@ struct PopoverView: View {
         // "Needs you" and "Running" changes the rows' heights too.
         (store.snapshot?.sessions ?? []).map { "\($0.id):\($0.state.rawValue)" }
             + [store.snapshot?.hooksInstalled == false ? "hint" : "", "\(earlierCollapsed)", "\(store.snapshot == nil)"]
-            + store.leftovers.map(\.id) + ["\(leftoversCollapsed)"]
+            + store.leftovers.map(\.id) + ["\(leftoversCollapsed)", "\(showThisMac)", "\(thisMacCollapsed)"]
     }
 
     // MARK: Header

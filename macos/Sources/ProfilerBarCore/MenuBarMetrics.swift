@@ -90,12 +90,30 @@ public enum MenuBarText {
     /// Sum over the live sessions that have a figure; nil when none has one.
     /// A session inside another's process tree is already in that tree's
     /// figure, and chats sharing one process count that process once.
-    private static func liveSum(_ snapshot: LiveSnapshot, _ figure: (LiveSession) -> Double?) -> Double? {
+    static func liveSum(_ snapshot: LiveSnapshot, _ figure: (LiveSession) -> Double?) -> Double? {
         var counted: Set<Int32> = []
         let figures = snapshot.sessions
             .filter { $0.state.isLive && $0.insideAnotherSession != true }
             .filter { session in session.measuredPid.map { counted.insert($0).inserted } ?? true }
             .compactMap(figure)
         return figures.isEmpty ? nil : figures.reduce(0, +)
+    }
+}
+
+/// Texts of the "This Mac" card.
+public enum ThisMacText {
+    /// The AI sessions' part of the totals: "AI sessions 1.4 GB · CPU 150%",
+    /// summed over the live sessions only, like the menu bar.
+    public static func aiShare(snapshot: LiveSnapshot?, scale: CPUScale, cores: Int = CPUScale.cores) -> String {
+        guard let snapshot,
+              let memory = MenuBarText.liveSum(snapshot, { $0.rssMb.map(Double.init) })
+        else { return "No AI session running" }
+        let cpu = MenuBarText.liveSum(snapshot, \.cpuPct).map { " · " + scale.text($0, cores: cores) } ?? ""
+        return "AI sessions " + Format.memory(mb: Int(memory)) + cpu
+    }
+
+    /// A gauge's value: "23%", or "–" before there is one.
+    public static func percent(_ value: Double?) -> String {
+        value.map { "\(Int($0.rounded()))%" } ?? "–"
     }
 }

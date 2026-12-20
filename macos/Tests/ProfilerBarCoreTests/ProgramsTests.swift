@@ -123,3 +123,38 @@ private func paths(_ pid: Int32) -> String? {
     #expect(list.programs.count > 5)
     #expect(list.programs.contains { $0.memoryMb > 0 })
 }
+
+private let webContent = "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent"
+
+@Test func aServiceCountsForTheAppThatStartedIt() {
+    var sampler = ProgramSampler()
+    let table = [
+        ProcessEntry(pid: 30, ppid: 1, startedAt: 100, name: "Safari"),
+        ProcessEntry(pid: 31, ppid: 1, startedAt: 100, name: "com.apple.WebKit.WebContent"),
+        ProcessEntry(pid: 32, ppid: 1, startedAt: 100, name: "com.apple.WebKit.WebContent"),
+    ]
+    let paths: [Int32: String] = [30: "/Applications/Safari.app/Contents/MacOS/Safari", 31: webContent, 32: webContent]
+    let list = sampler.sample(
+        table: table,
+        at: Date(timeIntervalSince1970: 1_000),
+        counters: { _ in ProcessCounters(cpuNs: 0, footprintBytes: mb) },
+        path: { paths[$0] },
+        responsible: { $0 == 31 ? 30 : $0 }
+    )
+    // 32's responsible process is itself: it stays a service of its own.
+    #expect(Set(list.programs.map(\.name)) == ["Safari", "com.apple.WebKit.WebContent"])
+    #expect(list.programs.first { $0.name == "Safari" }?.count == 2)
+}
+
+@Test func anAppsOwnHelperIsNotMovedToItsResponsibleApp() {
+    var sampler = ProgramSampler()
+    let table = [ProcessEntry(pid: 11, ppid: 1, startedAt: 100, name: "Google Chrome He")]
+    let list = sampler.sample(
+        table: table,
+        at: Date(timeIntervalSince1970: 1_000),
+        counters: { _ in ProcessCounters(cpuNs: 0, footprintBytes: mb) },
+        path: { $0 == 11 ? chromeHelper : "/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal" },
+        responsible: { _ in 99 }
+    )
+    #expect(list.programs.map(\.name) == ["Google Chrome"])
+}

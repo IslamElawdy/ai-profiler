@@ -18,6 +18,9 @@ enum SettingsKey {
     static let cpuScale = "cpuScale"
     /// Not a setting the user sees: `ReleaseHistory`, as JSON.
     static let releaseHistory = "releaseHistory"
+    /// Whether the home page shows the "This Mac" card.
+    static let showThisMac = "showThisMac"
+    static let thisMacCollapsed = "thisMacCollapsed"
 }
 
 enum AppSettings {
@@ -35,6 +38,7 @@ enum AppSettings {
             SettingsKey.autoReleaseScope: release.scope.rawValue,
             SettingsKey.notifyAutoRelease: true,
             SettingsKey.cpuScale: CPUScale.default.rawValue,
+            SettingsKey.showThisMac: true,
         ])
         let defaults = UserDefaults.standard
         if defaults.string(forKey: SettingsKey.menuBarMetrics) == nil {

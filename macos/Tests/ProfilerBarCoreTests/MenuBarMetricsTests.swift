@@ -148,3 +148,19 @@ private let all = Set(MenuBarMetric.allCases)
     #expect(CPUScale.default == .perCore)
     #expect(CPUScale.wholeMac.percent(250, cores: 0) == 250)
 }
+
+@Test func theAIShareCountsLiveSessionsOnly() throws {
+    let live = try session("a", "busy", cpu: 120, rss: 1_000)
+    let other = try session("b", "idle", cpu: 30, rss: 434)
+    let ended = try session("c", "ended", cpu: 500, rss: 9_000)
+    let snap = try snapshot(sessions: [live, other, ended])
+    #expect(ThisMacText.aiShare(snapshot: snap, scale: .perCore, cores: 10) == "AI sessions 1.4 GB · CPU 150%")
+    #expect(ThisMacText.aiShare(snapshot: snap, scale: .wholeMac, cores: 10) == "AI sessions 1.4 GB · CPU 15%")
+    #expect(ThisMacText.aiShare(snapshot: try snapshot(sessions: [ended]), scale: .perCore, cores: 10) == "No AI session running")
+    #expect(ThisMacText.aiShare(snapshot: nil, scale: .perCore, cores: 10) == "No AI session running")
+}
+
+@Test func aGaugeShowsAWholePercentOrADash() {
+    #expect(ThisMacText.percent(23.4) == "23%")
+    #expect(ThisMacText.percent(nil) == "–")
+}

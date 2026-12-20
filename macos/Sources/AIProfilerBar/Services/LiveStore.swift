@@ -140,6 +140,11 @@ final class LiveStore {
         NSApp.activate()
     }
 
+    func openProgramsWindow() {
+        openWindowAction?("programs", nil)
+        NSApp.activate()
+    }
+
     func openSessionWindow(id: String) {
         openWindowAction?("session", id)
         NSApp.activate()

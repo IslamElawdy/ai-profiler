@@ -97,17 +97,22 @@ public struct ProgramSampler: Sendable {
 
     private var previous: [Int32: Seen] = [:]
     private var previousAt: Date?
-    /// Executable paths by pid, kept while the same process holds the pid:
-    /// a path never changes, and reading 300 of them every 2 seconds would.
+    /// The path each process is grouped by, kept while the same process
+    /// holds the pid: it never changes, and reading 300 every 2 seconds would.
     private var paths: [Int32: (startedAt: TimeInterval, path: String?)] = [:]
 
     public init() {}
 
+    /// - responsible: the process macOS holds responsible for a process,
+    ///   as Activity Monitor groups them: for a system service such as
+    ///   Safari's web pages (`com.apple.WebKit.WebContent`), the app that
+    ///   started it.
     public mutating func sample(
         table: [ProcessEntry],
         at now: Date,
         counters: (Int32) -> ProcessCounters?,
-        path: (Int32) -> String?
+        path: (Int32) -> String?,
+        responsible: (Int32) -> Int32? = { _ in nil }
     ) -> ProgramList {
         let windowStart = previousAt.map(\.timeIntervalSince1970)
         let seconds = previousAt.map { now.timeIntervalSince($0) } ?? 0
@@ -122,7 +127,7 @@ public struct ProgramSampler: Sendable {
                 continue
             }
             let cached = paths[entry.pid].flatMap { $0.startedAt == entry.startedAt ? $0 : nil }
-            let executable = cached ?? (entry.startedAt, path(entry.pid))
+            let executable = cached ?? (entry.startedAt, Self.groupingPath(pid: entry.pid, path: path, responsible: responsible))
             knownPaths[entry.pid] = executable
             let program = ProgramGrouping.program(path: executable.path, name: entry.name)
 
@@ -176,6 +181,21 @@ public struct ProgramSampler: Sendable {
         return ProgramList(programs: programs, unreadable: unreadable)
     }
 
+    /// The executable a process is grouped by: its own, or for a system
+    /// service outside any app (a `.xpc` bundle), its responsible app's.
+    private static func groupingPath(
+        pid: Int32,
+        path: (Int32) -> String?,
+        responsible: (Int32) -> Int32?
+    ) -> String? {
+        let own = path(pid)
+        guard let own, own.contains(".xpc/"), !own.contains(".app/"),
+              let owner = responsible(pid), owner != pid,
+              let ownerPath = path(owner), ownerPath.contains(".app/")
+        else { return own }
+        return ownerPath
+    }
+
     /// Nanoseconds of work over an interval, in percent with one decimal.
     private static func percent(_ ns: UInt64, of seconds: TimeInterval) -> Double {
         (Double(ns) / 1e9 / seconds * 1_000).rounded() / 10
@@ -183,6 +203,24 @@ public struct ProgramSampler: Sendable {
 }
 
 extension SystemProcesses {
+    private typealias ResponsibleFunction = @convention(c) (pid_t) -> pid_t
+
+    /// `responsibility_get_pid_responsible_for_pid`: not in the SDK's
+    /// headers, but what Activity Monitor groups by; nil where it is missing.
+    private static let responsibleFunction: ResponsibleFunction? = {
+        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "responsibility_get_pid_responsible_for_pid") else {
+            return nil
+        }
+        return unsafeBitCast(symbol, to: ResponsibleFunction.self)
+    }()
+
+    /// The process macOS holds responsible for `pid`, or nil when unknown.
+    public static func responsiblePid(pid: Int32) -> Int32? {
+        guard let responsibleFunction else { return nil }
+        let owner = responsibleFunction(pid)
+        return owner > 0 ? owner : nil
+    }
+
     /// The executable a process runs, or nil when it is gone.
     public static func path(pid: Int32) -> String? {
         var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN))

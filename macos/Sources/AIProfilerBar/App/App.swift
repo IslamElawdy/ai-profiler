@@ -53,6 +53,11 @@ struct AIProfilerBarApp: App {
         }
         .windowResizability(.contentSize)
 
+        Window("Programs", id: "programs") {
+            ProgramsView()
+        }
+        .defaultSize(width: 640, height: 560)
+
         Window("AI Sessions", id: "sessions") {
             PopoverView(chrome: .window)
                 .environment(store)

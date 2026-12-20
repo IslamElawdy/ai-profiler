@@ -2,7 +2,7 @@ import AppKit
 import ProfilerBarCore
 import SwiftUI
 
-/// `AIProfilerBar --render-png <path> [--detail] [--tab <name>] [--turn <n>] [--sheet] [--menu-bar] [--menu-bar-states] [--dark] [--fixture <dir>]`:
+/// `AIProfilerBar --render-png <path> [--detail] [--tab <name>] [--turn <n>] [--sheet] [--menu-bar] [--menu-bar-states] [--programs] [--dark] [--fixture <dir>]`:
 /// renders the popover, or a session's detail tab, from real collector data
 /// to a PNG and exits — for checking a UI change and for README screenshots
 /// without clicking through the menu bar. With `--fixture`, the data comes
@@ -70,6 +70,10 @@ enum PreviewRenderer {
             return render(AnyView(menuBarStates(tokens: snapshot.today.tokenLabel, dark: dark)), to: path, dark: dark)
         }
         let store = LiveStore(preview: snapshot)
+        SystemMonitor.shared.sampleForPreview()
+        if arguments.contains("--programs") {
+            return render(AnyView(ProgramsView().frame(width: 640, height: 560)), to: path, dark: dark)
+        }
         if arguments.contains("--menu-bar") {
             view = AnyView(VStack(spacing: 6) {
                 menuBarStrip(snapshot: snapshot, dark: dark)
