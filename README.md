@@ -250,7 +250,7 @@ With hooks installed, you get:
 
 ## Menu bar app (macOS)
 
-The menu bar app follows Claude Code and Codex session files and optionally [ChatGPT and Claude chats](#live-chat-monitoring-on-macos). Codex activity uses recorded turn start and completion events. A Codex chat counts as running while the `codex` process keeps its session file open. Missing completion events can leave a turn marked busy. CPU, memory and GPU come from each session's process tree: Claude Code's own process, or for Codex the `codex` process holding the chat's file (chats on one process share its figures, marked "shared"). Process controls and approval notifications use Claude Code's process registry and stay Claude Code only. ChatGPT exports and generic files are available through the CLI.
+The menu bar app follows Claude Code and Codex session files and optionally [ChatGPT and Claude chats](#live-chat-monitoring-on-macos). Codex activity uses recorded turn start and completion events. A Codex chat counts as running while the `codex` process keeps its session file open. Missing completion events can leave a turn marked busy. CPU, memory and GPU come from each session's process tree: Claude Code's own process, or for Codex the `codex` process holding the chat's file (chats on one process share its figures, marked "shared"). Codex in a terminal runs that process as a background service shared by every terminal window, so the terminal window itself (about 30 MB) is not counted, and a chat stays running for about 90 seconds after you quit, until the service lets go of its file. Process controls and approval notifications use Claude Code's process registry and stay Claude Code only. ChatGPT exports and generic files are available through the CLI.
 
 ### Build locally
 
