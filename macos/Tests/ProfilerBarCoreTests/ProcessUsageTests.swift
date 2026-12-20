@@ -247,3 +247,11 @@ private func twoSessionsWithPCores() -> Machine {
     #expect(usage[100]?.cpuPct == 150)
     #expect(usage[100]?.pCorePct == nil)
 }
+
+@Test func performanceCoreTimeIsOnlyReportedOnMacsWithTwoKindsOfCore() {
+    // Apple silicon: performance and efficiency cores, so the split means something.
+    #expect(SystemProcesses.performanceCoreNs(ticks: 3, coreKinds: 2) != nil)
+    // Intel: one kind of core; the kernel's figure would make up a split.
+    #expect(SystemProcesses.performanceCoreNs(ticks: 3, coreKinds: 1) == nil)
+    #expect(SystemProcesses.performanceCoreNs(ticks: 3, coreKinds: 0) == nil)
+}

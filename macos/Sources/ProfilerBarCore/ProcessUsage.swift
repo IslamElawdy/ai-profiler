@@ -296,7 +296,7 @@ public enum SystemProcesses {
                 cpuNs: nanoseconds(info.ri_user_time + info.ri_system_time),
                 footprintBytes: info.ri_phys_footprint,
                 gpuNs: gpuNs,
-                pCoreNs: nanoseconds(info.ri_user_ptime + info.ri_system_ptime)
+                pCoreNs: performanceCoreNs(ticks: info.ri_user_ptime + info.ri_system_ptime, coreKinds: coreKinds)
             )
         }
         var old = rusage_info_v2()
@@ -312,6 +312,21 @@ public enum SystemProcesses {
             gpuNs: gpuNs
         )
     }
+
+    /// The time on performance cores, or nil on a Mac with one kind of core
+    /// (Intel): the kernel still fills the field there, and a split into
+    /// performance and efficiency cores would be made up.
+    static func performanceCoreNs(ticks: UInt64, coreKinds: Int) -> UInt64? {
+        coreKinds >= 2 ? nanoseconds(ticks) : nil
+    }
+
+    /// How many kinds of core this Mac has: 2 on Apple silicon (performance
+    /// and efficiency), 1 on Intel; 1 when the kernel does not say.
+    private static let coreKinds: Int = {
+        var levels: Int32 = 0
+        var size = MemoryLayout<Int32>.size
+        return sysctlbyname("hw.nperflevels", &levels, &size, nil, 0) == 0 ? Int(levels) : 1
+    }()
 
     /// The CPU times are Mach ticks, not nanoseconds: 1:1 on Intel, but
     /// 125/3 ns per tick on Apple silicon.
