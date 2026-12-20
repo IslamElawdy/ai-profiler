@@ -23,7 +23,15 @@ private struct ShellWithChild {
             child = SystemProcesses.table().first { $0.ppid == pid }?.pid
             if child == nil { usleep(20_000) }
         }
+        if child == nil { process.terminate() }
         return ShellWithChild(process: process, pid: pid, startedAt: startedAt, child: try #require(child))
+    }
+
+    /// Ends whatever of the shell and its child is still running, so a test
+    /// that fails halfway leaves no `sleep 60` behind.
+    func stop() {
+        if childIsRunning() { kill(child, SIGKILL) }
+        if process.isRunning { process.terminate() }
     }
 
     func childIsRunning() -> Bool {
@@ -43,27 +51,26 @@ private func eventually(_ seconds: TimeInterval, _ condition: () -> Bool) -> Boo
 
 @Test func endTreeEndsTheProcessAndItsChildren() throws {
     let shell = try ShellWithChild.start()
+    defer { shell.stop() }
     #expect(ProcessEnd.endTree(pid: shell.pid, startedAt: shell.startedAt))
     #expect(eventually(6) { !shell.process.isRunning && !shell.childIsRunning() })
 }
 
 @Test func endTreeSignalsNothingWhenTheStartTimeDiffers() throws {
     let shell = try ShellWithChild.start()
+    defer { shell.stop() }
     // The pid now names a process that started at another time.
     #expect(!ProcessEnd.endTree(pid: shell.pid, startedAt: shell.startedAt + 10))
     usleep(300_000)
     #expect(shell.process.isRunning)
     #expect(shell.childIsRunning())
-
-    // Clean up with the right start time.
-    _ = ProcessEnd.endTree(pid: shell.pid, startedAt: shell.startedAt, grace: 2)
 }
 
 @Test func endTreeSparesTheGivenProcessesAndWhatRunsBelowThem() throws {
     let shell = try ShellWithChild.start()
+    defer { shell.stop() }
     // The child stands in for a live session started from the shell.
     #expect(ProcessEnd.endTree(pid: shell.pid, startedAt: shell.startedAt, sparing: [shell.child]))
     #expect(eventually(6) { !shell.process.isRunning })
     #expect(shell.childIsRunning())
-    kill(shell.child, SIGTERM)
 }

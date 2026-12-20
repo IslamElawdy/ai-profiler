@@ -8,17 +8,25 @@ public struct ProcessEntry: Equatable, Sendable {
     public let ppid: Int32
     /// When the process started, in seconds since 1970.
     public let startedAt: TimeInterval
-    /// The kernel's short command name (`p_comm`, at most 16 characters).
+    /// The name of the program it runs: the kernel's short name (`p_comm`),
+    /// read in full from the program's path when that stops at 16 characters.
     public let name: String
     /// The user the process runs as.
     public let uid: uid_t
+    /// Exited, but its parent has not collected it yet: it holds no memory
+    /// and runs nothing.
+    public let isZombie: Bool
 
-    public init(pid: Int32, ppid: Int32, startedAt: TimeInterval, name: String = "", uid: uid_t = getuid()) {
+    public init(
+        pid: Int32, ppid: Int32, startedAt: TimeInterval, name: String = "", uid: uid_t = getuid(),
+        isZombie: Bool = false
+    ) {
         self.pid = pid
         self.ppid = ppid
         self.startedAt = startedAt
         self.name = name
         self.uid = uid
+        self.isZombie = isZombie
     }
 }
 
@@ -301,17 +309,29 @@ public enum SystemProcesses {
         guard sysctl(&mib, UInt32(mib.count), &procs, &size, nil, 0) == 0 else { return [] }
         return procs.prefix(size / MemoryLayout<kinfo_proc>.stride).map { proc in
             let start = proc.kp_proc.p_un.__p_starttime
-            let name = withUnsafeBytes(of: proc.kp_proc.p_comm) { bytes in
+            let short = withUnsafeBytes(of: proc.kp_proc.p_comm) { bytes in
                 String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
             }
+            let name = short.utf8.count >= Int(MAXCOMLEN) ? fullName(pid: proc.kp_proc.p_pid, short: short) : short
             return ProcessEntry(
                 pid: proc.kp_proc.p_pid,
                 ppid: proc.kp_eproc.e_ppid,
                 startedAt: TimeInterval(start.tv_sec) + TimeInterval(start.tv_usec) / 1e6,
                 name: name,
-                uid: proc.kp_eproc.e_ucred.cr_uid
+                uid: proc.kp_eproc.e_ucred.cr_uid,
+                isZombie: proc.kp_proc.p_stat == SZOMB
             )
         }
+    }
+
+    /// The whole name of a program whose short name the kernel cut off, from
+    /// its path ("Google Chrome He" → "Google Chrome Helper (Renderer)").
+    /// The short name when the path is unreadable or names another program.
+    static func fullName(pid: Int32, short: String) -> String {
+        var path = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+        guard proc_pidpath(pid, &path, UInt32(path.count)) > 0 else { return short }
+        let file = (String(cString: path) as NSString).lastPathComponent
+        return file.hasPrefix(short) ? file : short
     }
 
     /// Paths of the files a process has open, or none when it is gone or not

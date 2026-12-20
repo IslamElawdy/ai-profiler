@@ -296,3 +296,32 @@ private func namedSession() -> Machine {
         ProcessGroup(name: "node", count: 2, cpuPct: nil, memoryMb: 50),
     ])
 }
+
+/// The kernel's short name stops at 16 characters ("Google Chrome He");
+/// the table reads the whole name of the program the process runs.
+@Test func theTableNamesALongProgramInFull() throws {
+    let name = "profiler-test-long-name-sleeper"
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    // A copy of a system program is killed on start (its signature); one
+    // built here is signed by the linker and runs.
+    let source = directory.appendingPathComponent("wait.c")
+    try "#include <unistd.h>\nint main(void) { sleep(30); return 0; }\n".write(to: source, atomically: true, encoding: .utf8)
+    let program = directory.appendingPathComponent(name)
+    let compiler = Process()
+    compiler.executableURL = URL(fileURLWithPath: "/usr/bin/cc")
+    compiler.arguments = [source.path, "-o", program.path]
+    try compiler.run()
+    compiler.waitUntilExit()
+    try #require(compiler.terminationStatus == 0)
+
+    let process = Process()
+    process.executableURL = program
+    try process.run()
+    defer { process.terminate(); process.waitUntilExit() }
+    usleep(200_000)
+
+    let entry = SystemProcesses.table().first { $0.pid == process.processIdentifier }
+    #expect(entry?.name == name)
+}

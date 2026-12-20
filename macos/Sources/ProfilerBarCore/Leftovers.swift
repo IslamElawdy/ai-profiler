@@ -97,18 +97,23 @@ public struct LeftoverTracker: Sendable {
         }
 
         // Everything inside a live session's tree now, and what to remember.
+        // A walk stops at another session's process: what runs below it is
+        // that session's, whichever of the two comes first.
         var inLive: Set<Int32> = []
         for session in sessions {
             guard let rootEntry = entries[session.root] else { continue }
             let root = Key(pid: session.root, startedAt: rootEntry.startedAt)
             var stack = [session.root]
+            var visited: Set<Int32> = []
             while let pid = stack.popLast() {
-                guard inLive.insert(pid).inserted, let entry = entries[pid] else { continue }
+                guard visited.insert(pid).inserted, let entry = entries[pid] else { continue }
+                inLive.insert(pid)
+                if pid != session.root, roots.contains(pid) { continue }
                 stack.append(contentsOf: children[pid] ?? [])
                 let key = Key(pid: pid, startedAt: entry.startedAt)
-                guard pid != session.root, !roots.contains(pid), !sessionRoots.contains(key),
-                      entry.uid == ownUid, remembered[key] == nil
-                else { continue }
+                guard pid != session.root, !sessionRoots.contains(key), entry.uid == ownUid else { continue }
+                // The innermost live session that runs it, now; it is in a
+                // live tree, so not cut off.
                 remembered[key] = Origin(
                     sessionId: session.id,
                     sessionTitle: session.title,
@@ -120,9 +125,10 @@ public struct LeftoverTracker: Sendable {
 
         var found: [Key: (origin: Origin, name: String)] = [:]
         for (key, origin) in remembered {
-            // Exited, or the number now belongs to another process; or it
-            // turned out to be a session's own process.
-            guard let entry = entries[key.pid], entry.startedAt == key.startedAt,
+            // Exited (a zombie too: nothing left to end or free), or the
+            // number now belongs to another process; or it turned out to be
+            // a session's own process.
+            guard let entry = entries[key.pid], entry.startedAt == key.startedAt, !entry.isZombie,
                   !sessionRoots.contains(key)
             else {
                 remembered[key] = nil
@@ -140,9 +146,11 @@ public struct LeftoverTracker: Sendable {
             if now.timeIntervalSince(since) >= grace { found[key] = (origin, entry.name) }
         }
 
+        // Folded into the leftover above it, even past a process the tracker
+        // never remembered (another user's, like sudo).
         let foundPids = Set(found.keys.map(\.pid))
         return found
-            .filter { key, _ in !foundPids.contains(entries[key.pid]?.ppid ?? 0) }
+            .filter { key, _ in !Self.hasAncestor(of: key.pid, in: foundPids, entries: entries) }
             .map { key, value in
                 Leftover(
                     pid: key.pid,
@@ -153,6 +161,18 @@ public struct LeftoverTracker: Sendable {
                 )
             }
             .sorted { ($0.startedAt, $0.pid) < ($1.startedAt, $1.pid) }
+    }
+
+    /// Whether a parent, grandparent… of `pid` is one of `pids`.
+    private static func hasAncestor(of pid: Int32, in pids: Set<Int32>, entries: [Int32: ProcessEntry]) -> Bool {
+        var current = entries[pid]?.ppid
+        var steps = 0
+        while let ancestor = current, ancestor > 1, steps < entries.count {
+            if pids.contains(ancestor) { return true }
+            current = entries[ancestor]?.ppid
+            steps += 1
+        }
+        return false
     }
 
     /// Whether `root` (the same process, not a reused pid) is a parent,
@@ -181,6 +201,11 @@ public enum LeftoverPrompt {
     /// on screen, so the label names the process and its session.
     public static func endLabel(_ leftover: Leftover) -> String {
         "End \(leftover.displayName), started by \(leftover.sessionTitle)"
+    }
+
+    /// What VoiceOver says for a row while its process is being ended.
+    public static func endingLabel(_ leftover: Leftover) -> String {
+        "Ending \(leftover.displayName), started by \(leftover.sessionTitle)"
     }
 
     public static func endAllLabel(count: Int) -> String {

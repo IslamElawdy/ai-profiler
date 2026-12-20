@@ -6,6 +6,8 @@ import SwiftUI
 struct LeftoverRow: View {
     let item: MeasuredLeftover
     let now: Date
+    /// Asked to quit; the row waits for it to be gone.
+    let isEnding: Bool
     let end: () -> Void
     @AppStorage(SettingsKey.cpuScale) private var cpuScale = CPUScale.default.rawValue
 
@@ -19,6 +21,7 @@ struct LeftoverRow: View {
                 Text(leftover.displayName)
                     .font(.system(size: 12, weight: .medium))
                     .lineLimit(1)
+                    .help(leftover.displayName)
                 Text("from \(leftover.sessionTitle) · \(Format.duration(seconds: now.timeIntervalSince1970 - leftover.startedAt))")
                     .font(.system(size: 10))
                     .foregroundStyle(.secondary)
@@ -34,10 +37,22 @@ struct LeftoverRow: View {
                     .lineLimit(1)
                     .fixedSize()
             }
-            Button("End", action: end)
-                .controlSize(.small)
-                .help("Quit this process and the processes it started")
-                .accessibilityLabel(LeftoverPrompt.endLabel(leftover))
+            if isEnding {
+                HStack(spacing: 4) {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .accessibilityHidden(true)
+                    Text("Ending…")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel(LeftoverPrompt.endingLabel(leftover))
+                }
+            } else {
+                Button("End", action: end)
+                    .controlSize(.small)
+                    .help("Quit this process and the processes it started")
+                    .accessibilityLabel(LeftoverPrompt.endLabel(leftover))
+            }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 5)

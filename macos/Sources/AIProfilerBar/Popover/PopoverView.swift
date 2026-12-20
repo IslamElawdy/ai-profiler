@@ -177,23 +177,27 @@ struct PopoverView: View {
         )
         if !leftoversCollapsed {
             ForEach(leftovers) { item in
-                LeftoverRow(item: item, now: now) {
+                LeftoverRow(item: item, now: now, isEnding: store.ending.contains(item.id)) {
                     Actions.confirmEnd([item.leftover], memoryMb: item.usage?.memoryMb ?? 0) {
                         store.end([item.leftover])
                     }
                 }
             }
+            // End All ends what is not already being ended.
+            let open = leftovers.filter { !store.ending.contains($0.id) }
+            let openMemory = open.reduce(0) { $0 + ($1.usage?.memoryMb ?? 0) }
             if leftovers.count > 1 {
                 HStack {
                     Spacer()
                     Button("End All…") {
-                        Actions.confirmEnd(leftovers.map(\.leftover), memoryMb: memory) {
-                            store.end(leftovers.map(\.leftover))
+                        Actions.confirmEnd(open.map(\.leftover), memoryMb: openMemory) {
+                            store.end(open.map(\.leftover))
                         }
                     }
                     .buttonStyle(.link)
                     .font(.system(size: 11))
-                    .accessibilityLabel(LeftoverPrompt.endAllLabel(count: leftovers.count))
+                    .disabled(open.isEmpty)
+                    .accessibilityLabel(LeftoverPrompt.endAllLabel(count: open.count))
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 4)

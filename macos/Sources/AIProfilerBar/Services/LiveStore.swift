@@ -31,6 +31,11 @@ final class LiveStore {
     private(set) var lastCollectorError: String?
     /// Processes AI sessions left running, with what they use now.
     private(set) var leftovers: [MeasuredLeftover] = []
+    /// Leftovers being ended: asked to quit, and forced to after 5 seconds.
+    /// Each stays here until the first list after its end finished, so its
+    /// row never offers End again for a process that is already gone.
+    private(set) var ending: Set<String> = []
+    @ObservationIgnored private var endFinished: Set<String> = []
     /// How the sessions this app ended were ended, so an ended row can say so.
     private(set) var releaseHistory = LiveStore.loadReleaseHistory()
 
@@ -174,9 +179,14 @@ final class LiveStore {
     /// Ends leftover processes and their children, all at once, then asks
     /// for a snapshot so the list catches up.
     func end(_ leftovers: [Leftover]) {
+        let leftovers = leftovers.filter { !ending.contains($0.id) }
+        guard !leftovers.isEmpty else { return }
+        let ids = Set(leftovers.map(\.id))
+        ending.formUnion(ids)
         // A session may have started below a leftover since it was listed.
         let sessions = Set((snapshot?.sessions ?? []).compactMap { $0.state.isLive ? $0.measuredPid : nil })
-        Task.detached {
+        // Not on the Swift task pool: each end waits up to 5 seconds.
+        DispatchQueue.global(qos: .userInitiated).async {
             DispatchQueue.concurrentPerform(iterations: leftovers.count) { index in
                 _ = ProcessEnd.endTree(
                     pid: leftovers[index].pid,
@@ -184,7 +194,10 @@ final class LiveStore {
                     sparing: sessions
                 )
             }
-            await MainActor.run { self.collector?.refresh() }
+            Task { @MainActor in
+                self.endFinished.formUnion(ids)
+                self.collector?.refresh()
+            }
         }
     }
 
@@ -325,6 +338,11 @@ final class LiveStore {
         let found = leftoverTracker.update(table: table, sessions: live, at: now)
         let leftoverUsage = leftoverSampler.sample(roots: found.map(\.pid), table: table, at: now, counters: counters)
         leftovers = found.map { MeasuredLeftover(leftover: $0, usage: leftoverUsage[$0.pid]) }
+        // Read after the end finished: gone, or (it survived) offered again.
+        if !endFinished.isEmpty {
+            ending.subtract(endFinished)
+            endFinished = []
+        }
         return resolved.withUsage(usage)
     }
 

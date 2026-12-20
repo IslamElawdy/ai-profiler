@@ -163,3 +163,59 @@ private func nested(bashParent: Int32, withA: Bool = true) -> [ProcessEntry] {
     #expect(LeftoverPrompt.title([unnamed]) == "End Process 101?")
     #expect(LeftoverPrompt.endLabel(unnamed) == "End Process 101, started by Build the app")
 }
+
+/// A leftover tree with another user's process in the middle (sudo, run as
+/// root): the tracker never remembers 102, so the folding has to look past it.
+@Test func aLeftoverBelowAnotherUsersProcessFoldsIntoItsTree() {
+    func entries(top ppid: Int32) -> [ProcessEntry] {
+        [
+            ProcessEntry(pid: 1, ppid: 0, startedAt: 1, name: "launchd", uid: 0),
+            ProcessEntry(pid: 100, ppid: 1, startedAt: 10, name: "claude"),
+            ProcessEntry(pid: 101, ppid: ppid, startedAt: 11, name: "bash"),
+            ProcessEntry(pid: 102, ppid: 101, startedAt: 12, name: "sudo", uid: 0),
+            ProcessEntry(pid: 103, ppid: 102, startedAt: 13, name: "node"),
+        ]
+    }
+    var tracker = LeftoverTracker()
+    _ = tracker.update(table: entries(top: 100), sessions: [session], at: at(0))
+    _ = tracker.update(table: entries(top: 1), sessions: [session], at: at(1))
+    #expect(tracker.update(table: entries(top: 1), sessions: [session], at: at(62)).map(\.pid) == [101])
+}
+
+/// A process that exited but was never reaped has nothing left to end or
+/// free: it is not listed, and would otherwise stay at 0 MB for good.
+@Test func aZombieIsNotALeftover() {
+    var zombie = table(child: 1)
+    zombie[zombie.count - 1] = ProcessEntry(pid: 101, ppid: 1, startedAt: 11, name: "yes", isZombie: true)
+    var tracker = LeftoverTracker()
+    _ = tracker.update(table: table(), sessions: [session], at: at(0))
+    _ = tracker.update(table: zombie, sessions: [session], at: at(1))
+    #expect(tracker.update(table: zombie, sessions: [session], at: at(62)).isEmpty)
+}
+
+/// A session started inside another one (claude run from a Codex chat's
+/// shell): what the inner session starts belongs to it, in either order.
+@Test func aNestedSessionsChildBelongsToTheInnerSession() {
+    let outer = LeftoverTracker.Session(id: "outer", title: "Outer", root: 100)
+    let inner = LeftoverTracker.Session(id: "inner", title: "Inner", root: 200)
+    func entries(child ppid: Int32) -> [ProcessEntry] {
+        [
+            ProcessEntry(pid: 1, ppid: 0, startedAt: 1, name: "launchd", uid: 0),
+            ProcessEntry(pid: 100, ppid: 1, startedAt: 10, name: "codex"),
+            ProcessEntry(pid: 200, ppid: 100, startedAt: 20, name: "claude"),
+            ProcessEntry(pid: 201, ppid: ppid, startedAt: 21, name: "vite"),
+        ]
+    }
+    for order in [[outer, inner], [inner, outer]] {
+        var tracker = LeftoverTracker()
+        _ = tracker.update(table: entries(child: 200), sessions: order, at: at(0))
+        _ = tracker.update(table: entries(child: 1), sessions: order, at: at(1))
+        let found = tracker.update(table: entries(child: 1), sessions: order, at: at(62))
+        #expect(found.map(\.sessionId) == ["inner"], "order \(order.map(\.id))")
+    }
+}
+
+@Test func aRowBeingEndedSaysSoForVoiceOver() {
+    let leftover = Leftover(pid: 101, startedAt: 11, name: "vite", sessionId: "s1", sessionTitle: "Build the app")
+    #expect(LeftoverPrompt.endingLabel(leftover) == "Ending vite, started by Build the app")
+}
