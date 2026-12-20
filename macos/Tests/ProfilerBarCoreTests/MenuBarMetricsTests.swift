@@ -140,8 +140,10 @@ private let all = Set(MenuBarMetric.allCases)
 }
 
 @Test func cpuScaleNamesWhatOneHundredPercentMeans() {
-    #expect(CPUScale.perCore.label(cores: 10) == "Per core, like Activity Monitor (100% = one core)")
-    #expect(CPUScale.wholeMac.label(cores: 10) == "Share of the whole Mac (100% = all 10 cores)")
+    #expect(CPUScale.perCore.label == "Per core")
+    #expect(CPUScale.wholeMac.label == "Whole Mac")
+    #expect(CPUScale.explanation(cores: 10)
+        == "Per core: 100% is one core, like Activity Monitor. Whole Mac: 100% is all 10 cores.")
     #expect(CPUScale(rawValue: "nonsense") == nil)
     #expect(CPUScale.default == .perCore)
     #expect(CPUScale.wholeMac.percent(250, cores: 0) == 250)

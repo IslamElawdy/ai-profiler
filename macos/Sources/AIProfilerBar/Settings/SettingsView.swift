@@ -105,10 +105,11 @@ struct SettingsView: View {
                 }
                 Picker("Count CPU", selection: $cpuScale) {
                     ForEach(CPUScale.allCases) { scale in
-                        Text(scale.label(cores: CPUScale.cores)).tag(scale.rawValue)
+                        Text(scale.label).tag(scale.rawValue)
                     }
                 }
-                Text("Applies to the menu bar, the session list and the session window.")
+                Text(CPUScale.explanation(cores: CPUScale.cores)
+                    + " Applies to the menu bar, the session list and the session window.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Text("""

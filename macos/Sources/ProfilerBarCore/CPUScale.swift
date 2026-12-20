@@ -11,12 +11,17 @@ public enum CPUScale: String, CaseIterable, Identifiable, Sendable {
 
     public var id: String { rawValue }
 
-    /// The setting's choice, naming what 100% means on this Mac.
-    public func label(cores: Int) -> String {
+    /// The setting's choice, short enough for a menu in the settings window.
+    public var label: String {
         switch self {
-        case .perCore: "Per core, like Activity Monitor (100% = one core)"
-        case .wholeMac: "Share of the whole Mac (100% = all \(cores) cores)"
+        case .perCore: "Per core"
+        case .wholeMac: "Whole Mac"
         }
+    }
+
+    /// The line under the choice: what 100% means in each scale on this Mac.
+    public static func explanation(cores: Int) -> String {
+        "Per core: 100% is one core, like Activity Monitor. Whole Mac: 100% is all \(cores) cores."
     }
 
     /// A per-core figure in this scale. With no core count known it stays
