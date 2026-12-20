@@ -1,6 +1,6 @@
 {
   "name": "ai-profiler",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "Profile Claude Code, Codex, ChatGPT and other AI sessions: model vs tools vs approvals, per tool, per turn and per subagent, in a terminal UI.",
   "keywords": [
     "codex",
