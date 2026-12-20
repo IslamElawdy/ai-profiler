@@ -89,7 +89,10 @@ public struct LiveSession: Decodable, Equatable, Identifiable, Sendable {
         if extra > 0 { return "≈" + Format.usd((costUsd ?? 0) + extra) }
         return costUsd.map(Format.usd)
     }
-    public let state: SessionState
+    /// The collector's state; the app turns an `ended` Codex session whose
+    /// file a running process still holds open into `idle`.
+    public internal(set) var state: SessionState
+    /// The process controls (release, end) may act on: Claude Code only.
     public let pid: Int?
     public let startedAt: Double?
     public let lastActivityAt: Double?
@@ -112,6 +115,13 @@ public struct LiveSession: Decodable, Equatable, Identifiable, Sendable {
     /// totals count its usage once, through the outer session. Nil until
     /// measured.
     public internal(set) var insideAnotherSession: Bool?
+    /// The process the app measures for this session: Claude Code's own
+    /// process, or the `codex` process holding a Codex session's file open.
+    /// Never used for controls: one `codex` process can serve several chats.
+    public internal(set) var measuredPid: Int32?
+    /// Another session is measured through the same process, so the figures
+    /// are that process's, not this chat's alone.
+    public internal(set) var sharesProcess: Bool?
     public let activity: LiveActivity?
     public let burn: [Int]
     public let transcriptPath: String?

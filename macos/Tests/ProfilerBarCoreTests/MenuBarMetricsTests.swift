@@ -75,6 +75,17 @@ private let all = Set(MenuBarMetric.allCases)
     #expect(MenuBarText.make(snapshot: snap, metrics: [.sessions, .cpu, .memory, .gpu]) == "2 · CPU 150% · 2.9 GB · GPU 20%")
 }
 
+@Test func countsASharedProcessOnceInTheTotals() throws {
+    var first = try session("a", "busy", cpu: 40, rss: 500)
+    var second = try session("b", "idle", cpu: 40, rss: 500)
+    var claude = try session("c", "idle", cpu: 10, rss: 100)
+    first.measuredPid = 500
+    second.measuredPid = 500
+    claude.measuredPid = 100
+    let snap = try snapshot(sessions: [first, second, claude])
+    #expect(MenuBarText.make(snapshot: snap, metrics: [.cpu, .memory]) == "CPU 50% · 600 MB")
+}
+
 @Test func leavesOutCostThePopoverWouldNotShow() throws {
     let snap = try snapshot(today: #"{"tokens":10,"sessions":1,"costUsd":null}"#, sessions: [])
     #expect(MenuBarText.make(snapshot: snap, metrics: [.cost]) == nil)

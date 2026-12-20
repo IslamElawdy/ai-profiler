@@ -126,7 +126,7 @@ private func twoSessions() -> Machine {
         return
     }
 
-    let measured = snapshot.withUsage([100: TreeUsage(cpuPct: 12.5, memoryMb: 3162)])
+    let measured = snapshot.withProcesses(holders: [:]).withUsage([100: TreeUsage(cpuPct: 12.5, memoryMb: 3162)])
 
     #expect(measured.sessions[0].cpuPct == 12.5)
     #expect(measured.sessions[0].rssMb == 3162)
@@ -193,7 +193,7 @@ private func twoSessions() -> Machine {
         return
     }
     #expect(snapshot.sessions[0].gpuPct == nil)
-    let measured = snapshot.withUsage([100: TreeUsage(cpuPct: 1, memoryMb: 2, gpuPct: 7.5)])
+    let measured = snapshot.withProcesses(holders: [:]).withUsage([100: TreeUsage(cpuPct: 1, memoryMb: 2, gpuPct: 7.5)])
     #expect(measured.sessions[0].gpuPct == 7.5)
 }
 

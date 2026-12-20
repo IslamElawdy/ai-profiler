@@ -8,11 +8,14 @@ public struct ProcessEntry: Equatable, Sendable {
     public let ppid: Int32
     /// When the process started, in seconds since 1970.
     public let startedAt: TimeInterval
+    /// The kernel's short command name (`p_comm`, at most 16 characters).
+    public let name: String
 
-    public init(pid: Int32, ppid: Int32, startedAt: TimeInterval) {
+    public init(pid: Int32, ppid: Int32, startedAt: TimeInterval, name: String = "") {
         self.pid = pid
         self.ppid = ppid
         self.startedAt = startedAt
+        self.name = name
     }
 }
 
@@ -249,7 +252,7 @@ extension LiveSnapshot {
         var copy = self
         copy.sessions = sessions.map { session in
             var session = session
-            let measured = session.pid.flatMap { usage[Int32($0)] }
+            let measured = session.measuredPid.flatMap { usage[$0] }
             session.cpuPct = measured?.cpuPct
             session.rssMb = measured?.memoryMb
             session.gpuPct = measured?.gpuPct

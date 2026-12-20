@@ -11,9 +11,9 @@ public enum MenuBarMetric: String, CaseIterable, Identifiable, Sendable {
         case .sessions: "Working sessions"
         case .tokens: "Today's tokens"
         case .cost: "Today's cost"
-        case .cpu: "CPU (Claude Code sessions)"
-        case .memory: "Memory (Claude Code sessions)"
-        case .gpu: "GPU (Claude Code sessions)"
+        case .cpu: "CPU (AI sessions)"
+        case .memory: "Memory (AI sessions)"
+        case .gpu: "GPU (AI sessions)"
         }
     }
 }
@@ -83,10 +83,13 @@ public enum MenuBarText {
     }
 
     /// Sum over the live sessions that have a figure; nil when none has one.
-    /// A session inside another's process tree is already in that tree's figure.
+    /// A session inside another's process tree is already in that tree's
+    /// figure, and chats sharing one process count that process once.
     private static func liveSum(_ snapshot: LiveSnapshot, _ figure: (LiveSession) -> Double?) -> Double? {
+        var counted: Set<Int32> = []
         let figures = snapshot.sessions
             .filter { $0.state.isLive && $0.insideAnotherSession != true }
+            .filter { session in session.measuredPid.map { counted.insert($0).inserted } ?? true }
             .compactMap(figure)
         return figures.isEmpty ? nil : figures.reduce(0, +)
     }
