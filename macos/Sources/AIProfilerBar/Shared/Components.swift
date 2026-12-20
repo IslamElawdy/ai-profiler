@@ -121,6 +121,9 @@ private struct PulseRing: NSViewRepresentable {
             pulse.duration = 1.4
             pulse.timingFunction = CAMediaTimingFunction(name: .easeOut)
             pulse.repeatCount = .infinity
+            // A soft pulse reads the same at 20 frames a second; at the
+            // display's 120 it kept the GPU a quarter busy while open.
+            pulse.preferredFrameRateRange = CAFrameRateRange(minimum: 10, maximum: 20, preferred: 20)
             ring.add(pulse, forKey: "pulse")
         }
     }

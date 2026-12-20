@@ -62,7 +62,12 @@ final class LiveStore {
     init() {}
 
     /// A store frozen on one snapshot, for `--render-png`.
+    /// Rendered to an image rather than shown: views that build only
+    /// while on screen build at once.
+    private(set) var isPreview = false
+
     init(preview: LiveSnapshot, profile: (id: String, value: Profile)? = nil) {
+        isPreview = true
         snapshot = preview
         status = .running
         releaseHistory = ReleaseHistory()

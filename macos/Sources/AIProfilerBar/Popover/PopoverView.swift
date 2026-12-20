@@ -15,8 +15,36 @@ struct PopoverView: View {
     @AppStorage("leftoversCollapsed") private var leftoversCollapsed = true
     @AppStorage(SettingsKey.showThisMac) private var showThisMac = true
     @AppStorage(SettingsKey.thisMacCollapsed) private var thisMacCollapsed = false
+    /// Whether the menu bar popover is showing. `MenuBarExtra` keeps its
+    /// window, and the view in it, after the popover closes: left in place,
+    /// the hidden content redrew on every snapshot and every running tool's
+    /// second, four to nine times the app's cost at rest.
+    @State private var isOpen = false
 
     var body: some View {
+        // A container of its own, not a Group: a Group hands the modifiers
+        // below to whichever branch is shown, so swapping branches would
+        // start and stop watching again.
+        VStack(spacing: 0) {
+            if chrome == .window || isOpen || store.isPreview {
+                panel
+            } else {
+                // Narrow and short is fine: the window never shrinks to it,
+                // and the fitter refits the window when the panel returns.
+                Color.clear.frame(width: 400, height: 1)
+            }
+        }
+        .onAppear {
+            isOpen = true
+            store.beginWatching()
+        }
+        .onDisappear {
+            isOpen = false
+            store.endWatching()
+        }
+    }
+
+    private var panel: some View {
         VStack(spacing: 0) {
             header
             Divider()
@@ -33,8 +61,6 @@ struct PopoverView: View {
         .background {
             if chrome == .popover { PopoverWindowFitter(trigger: layoutKey) }
         }
-        .onAppear { store.beginWatching() }
-        .onDisappear { store.endWatching() }
     }
 
     /// Changes whenever the amount of content changes, so the window can be refit.
