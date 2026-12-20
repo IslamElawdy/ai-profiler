@@ -241,6 +241,14 @@ describe("LiveCollector with open Codex chats", () => {
       path,
       [
         { timestamp: new Date(yesterday).toISOString(), type: "session_meta", payload: { cwd: "/Users/me/app" } },
+        {
+          timestamp: new Date(yesterday + 500).toISOString(),
+          type: "event_msg",
+          payload: {
+            type: "token_count",
+            info: { total_token_usage: { input_tokens: 5000, cached_input_tokens: 0, output_tokens: 900, total_tokens: 5900 } },
+          },
+        },
         { timestamp: new Date(yesterday + 1000).toISOString(), type: "event_msg", payload: { type: "task_complete" } },
       ]
         .map((r) => JSON.stringify(r))
@@ -273,6 +281,22 @@ describe("LiveCollector with open Codex chats", () => {
     expect(snapshot.sessions.map((s) => [s.id, s.source, s.state])).toEqual([[ID, "codex", "ended"]]);
     expect(snapshot.sessions[0]!.tokensToday).toBe(0);
     expect(snapshot.today.tokens).toBe(0);
+  });
+
+  it("keeps an earlier day's spending out of today's totals", async () => {
+    const collector = setup();
+    collector.setOpenCodexFiles([NAME]);
+    const snapshot = await collector.collect();
+    expect(snapshot.sessions[0]!.estimate?.costUsd).toBeGreaterThan(0);
+    expect(snapshot.today.estimate).toBeUndefined();
+  });
+
+  it("asks for a fresh walk only when a chat was opened", () => {
+    const collector = setup();
+    expect(collector.setOpenCodexFiles([NAME])).toBe(true);
+    expect(collector.setOpenCodexFiles([NAME])).toBe(false);
+    expect(collector.setOpenCodexFiles([])).toBe(false);
+    expect(collector.setOpenCodexFiles([NAME])).toBe(true);
   });
 
   it("drops it again once the file is closed", async () => {

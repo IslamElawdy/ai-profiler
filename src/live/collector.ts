@@ -104,13 +104,16 @@ export class LiveCollector {
   /**
    * Codex session files a running client holds open (file names). Such a
    * chat is listed even when it was last written before today, the way a
-   * Claude Code session still running from yesterday is.
+   * Claude Code session still running from yesterday is. Returns true when
+   * a chat was opened, which needs a fresh walk of the sessions folder; a
+   * closed one simply drops out on the next collect.
    */
-  setOpenCodexFiles(files: string[]): void {
+  setOpenCodexFiles(files: string[]): boolean {
     const next = new Set(files);
-    if (next.size === this.openCodex.size && [...next].every((f) => this.openCodex.has(f))) return;
+    const opened = [...next].some((f) => !this.openCodex.has(f));
     this.openCodex = next;
-    this.lastDiscovery = Number.NEGATIVE_INFINITY;
+    if (opened) this.lastDiscovery = Number.NEGATIVE_INFINITY;
+    return opened;
   }
 
   async collect(): Promise<LiveSnapshot> {
@@ -151,6 +154,9 @@ export class LiveCollector {
     if (statusPath) sessions.push(...readChatGPT(statusPath, now).filter((s) => !this.trackers.has(s.id)));
     const estimate = { tokens: 0, costUsd: 0 };
     for (const session of sessions) {
+      // A chat listed only because it is still open, untouched today, spent
+      // nothing today; its estimate covers earlier days.
+      if ((session.lastActivityAt ?? 0) < dayStart) continue;
       estimate.tokens += session.estimate?.tokensToday ?? 0;
       estimate.costUsd += session.estimate?.costUsd ?? 0;
     }

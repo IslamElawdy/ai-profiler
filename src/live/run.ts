@@ -123,7 +123,9 @@ export async function runLive({
         return;
       }
       if (command.cmd === "rate") rateMs = command.ms;
-      if (command.cmd === "codex-open") collector.setOpenCodexFiles(command.files);
+      // Only a newly opened chat needs a snapshot now; a closed one waits for
+      // the next tick, so a file that opens and closes cannot drive a loop.
+      if (command.cmd === "codex-open" && !collector.setOpenCodexFiles(command.files)) return;
       void tick(true);
     });
     input.on("close", () => {
