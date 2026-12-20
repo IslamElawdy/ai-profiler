@@ -214,3 +214,15 @@ private func usage(_ name: String, cpu: Double?, memory: Int, gpu: Double? = nil
     let list = sampler.sample(table: table, at: Date(timeIntervalSince1970: 1_000), counters: { _ in nil }, path: paths)
     #expect(list.unreadable == 1)
 }
+
+@Test func theCodexServiceIsAnAITool() {
+    // ~/.codex/packages/app-server-daemon/…/CodexCLI.app, and the copy in ChatGPT.app
+    #expect(ProgramGrouping.isAITool("CodexCLI"))
+}
+
+@Test func aFilterWithoutMatchesSaysSo() {
+    let list = ProgramList(programs: [usage("Safari", cpu: 1, memory: 10, gpu: 0)], unreadable: 0)
+    #expect(list.noMatchText(for: "zzqx") == "No programs match “zzqx”")
+    #expect(list.noMatchText(for: "  saf ") == nil)
+    #expect(list.noMatchText(for: "") == nil)
+}

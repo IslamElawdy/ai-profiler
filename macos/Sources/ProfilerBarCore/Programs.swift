@@ -54,6 +54,14 @@ public struct ProgramList: Equatable, Sendable {
         guard !query.isEmpty else { return programs }
         return programs.filter { $0.name.localizedCaseInsensitiveContains(query) }
     }
+
+    /// What an empty list says when the filter matched nothing; nil while
+    /// there is no filter or something matches.
+    public func noMatchText(for query: String) -> String? {
+        let trimmed = query.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty, filtered(trimmed).isEmpty else { return nil }
+        return "No programs match “\(trimmed)”"
+    }
 }
 
 public enum ProgramGrouping {
@@ -72,7 +80,8 @@ public enum ProgramGrouping {
     /// The AI tools this app follows: the Claude and ChatGPT apps, Claude
     /// Code's `claude` and Codex's `codex`.
     public static func isAITool(_ name: String) -> Bool {
-        ["claude", "codex", "chatgpt"].contains(name.lowercased())
+        // CodexCLI: the Codex app server's bundle (~/.codex, and inside ChatGPT).
+        ["claude", "codex", "codexcli", "chatgpt"].contains(name.lowercased())
     }
 }
 

@@ -34,6 +34,13 @@ struct ProgramsView: View {
                     }
                 }
             }
+            .overlay {
+                if let text = monitor.programs?.noMatchText(for: query) {
+                    Text(text)
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+                }
+            }
             Divider()
             footer
         }
