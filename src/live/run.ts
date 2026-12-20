@@ -1,5 +1,6 @@
 import { createInterface } from "node:readline";
 import { LiveCollector } from "./collector.js";
+import { releaseMemory } from "./memory.js";
 import { samplePs } from "./procs.js";
 import { LIVE_PROTOCOL_VERSION, type LiveCommand, type LiveMessage } from "./protocol.js";
 
@@ -78,6 +79,7 @@ export async function runLive({
   let timer: NodeJS.Timeout | undefined;
   let running = false;
   let stopped = false;
+  let firstRead = true;
 
   const tick = async (force: boolean) => {
     if (running || stopped) return;
@@ -93,6 +95,12 @@ export async function runLive({
     } catch (err) {
       emit({ v: LIVE_PROTOCOL_VERSION, type: "error", at: Date.now(), message: String(err) });
     } finally {
+      // The first tick reads every transcript of the day from the start;
+      // later ticks read only what was appended.
+      if (firstRead) {
+        firstRead = false;
+        releaseMemory();
+      }
       running = false;
       if (!stopped) timer = setTimeout(() => void tick(false), rateMs);
     }
@@ -111,6 +119,8 @@ export async function runLive({
         message: err instanceof Error ? err.message : String(err),
       });
     }
+    // A profile parses a whole transcript into a full report.
+    releaseMemory();
   };
 
   return new Promise((resolve) => {

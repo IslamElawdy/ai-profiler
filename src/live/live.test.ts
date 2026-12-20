@@ -115,6 +115,22 @@ describe("LineTail", () => {
   it("returns nothing for a missing file", () => {
     expect(new LineTail(join(dir, "missing")).read()).toEqual([]);
   });
+
+  it("hands a large file over chunk by chunk, never all of it at once", () => {
+    const path = join(dir, "t.jsonl");
+    const lines = Array.from({ length: 20 }, (_, i) => `{"n":${i}}`);
+    writeFileSync(path, lines.join("\n") + "\n");
+    const tail = new LineTail(path, 32);
+    const batches: string[][] = [];
+    tail.readBatches((batch) => batches.push(batch));
+    expect(batches.flat()).toEqual(lines);
+    expect(batches.length).toBeGreaterThan(5);
+    for (const batch of batches) expect(batch.join("\n").length).toBeLessThanOrEqual(32 + 10);
+    appendFileSync(path, '{"n":20}\n');
+    const later: string[][] = [];
+    tail.readBatches((batch) => later.push(batch));
+    expect(later).toEqual([['{"n":20}']]);
+  });
 });
 
 describe("TranscriptState", () => {

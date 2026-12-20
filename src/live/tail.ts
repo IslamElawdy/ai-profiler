@@ -1,6 +1,14 @@
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 
-const CHUNK_BYTES = 4 * 1024 * 1024;
+const CHUNK_BYTES = 1024 * 1024;
+
+/**
+ * One read buffer for every tail: a fresh large buffer per chunk is freed
+ * memory the allocator keeps (66 MB of it after a day's first read). Nothing
+ * read into it outlives a chunk: lines are copied out as strings, and a
+ * trailing partial line into `pending`.
+ */
+let sharedScratch: Buffer | undefined;
 
 /**
  * Follows an append-only JSONL file: each `read()` returns only the complete
@@ -9,20 +17,38 @@ const CHUNK_BYTES = 4 * 1024 * 1024;
  * multi-byte character split across two writes survives intact.
  *
  * A file that shrank was rewritten, so it is read again from the start.
+ *
+ * A new file is read in chunks: a 100 MB transcript as one array of lines
+ * (and then of parsed records) took the collector past 700 MB, which Node
+ * then kept.
  */
 export class LineTail {
   private offset = 0;
   private pending: Buffer = Buffer.alloc(0);
 
-  constructor(readonly path: string) {}
+  constructor(
+    readonly path: string,
+    private readonly chunkBytes = CHUNK_BYTES,
+  ) {}
 
   /** Complete new lines, or an empty array when the file is gone or unchanged. */
   read(): string[] {
+    const lines: string[] = [];
+    this.readBatches((batch) => lines.push(...batch));
+    return lines;
+  }
+
+  /**
+   * The complete new lines, handed to `onBatch` one chunk at a time so the
+   * caller can process and drop each before the next is read. Batches are
+   * never empty.
+   */
+  readBatches(onBatch: (lines: string[]) => void): void {
     let fd: number;
     try {
       fd = openSync(this.path, "r");
     } catch {
-      return [];
+      return;
     }
 
     try {
@@ -32,16 +58,20 @@ export class LineTail {
         this.pending = Buffer.alloc(0);
       }
 
-      const lines: string[] = [];
+      if (this.offset >= size) return;
+      const scratch =
+        this.chunkBytes === CHUNK_BYTES
+          ? (sharedScratch ??= Buffer.allocUnsafe(CHUNK_BYTES))
+          : Buffer.allocUnsafe(this.chunkBytes);
       while (this.offset < size) {
-        const length = Math.min(CHUNK_BYTES, size - this.offset);
-        const chunk = Buffer.alloc(length);
-        const bytesRead = readSync(fd, chunk, 0, length, this.offset);
+        const length = Math.min(this.chunkBytes, size - this.offset);
+        const bytesRead = readSync(fd, scratch, 0, length, this.offset);
         if (bytesRead === 0) break;
         this.offset += bytesRead;
-        this.splitInto(chunk.subarray(0, bytesRead), lines);
+        const lines: string[] = [];
+        this.splitInto(scratch.subarray(0, bytesRead), lines);
+        if (lines.length > 0) onBatch(lines);
       }
-      return lines;
     } finally {
       closeSync(fd);
     }

@@ -304,13 +304,17 @@ export class LiveCollector {
       ? [tracker.main, ...tracker.subagents.values()]
       : [...tracker.subagents.values()];
     for (const file of files) {
-      for (const record of parseLines(file.tail.read())) {
-        if (file.codex) {
-          tracker.profile = undefined;
-          file.state.feed({ timestamp: record.timestamp });
-          for (const decoded of file.codex.feed(record)) file.state.feed({ ...decoded });
-        } else file.state.feed(record);
-      }
+      // Chunk by chunk: each batch's lines and records are dropped before
+      // the next is read, so a large transcript never sits in memory whole.
+      file.tail.readBatches((lines) => {
+        for (const record of parseLines(lines)) {
+          if (file.codex) {
+            tracker.profile = undefined;
+            file.state.feed({ timestamp: record.timestamp });
+            for (const decoded of file.codex.feed(record)) file.state.feed({ ...decoded });
+          } else file.state.feed(record);
+        }
+      });
     }
     if (tracker.main?.codex) return;
     for (const record of parseLines(tracker.sidecar.read())) tracker.activity.feed(record);
