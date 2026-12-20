@@ -47,6 +47,32 @@ public enum GPUTime {
         return times
     }
 
+    /// How busy the GPU is overall, 0…100, from an accelerator's
+    /// `PerformanceStatistics`; nil when the driver does not report it.
+    public static func deviceUtilization(statistics: [String: Any]) -> Double? {
+        guard let value = statistics["Device Utilization %"] as? NSNumber else { return nil }
+        return min(max(value.doubleValue, 0), 100)
+    }
+
+    /// The busiest GPU's utilization, as Activity Monitor's GPU history
+    /// shows it; nil when no accelerator reports one.
+    public static func utilization() -> Double? {
+        var accelerators: io_iterator_t = 0
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOAccelerator"), &accelerators) == KERN_SUCCESS else {
+            return nil
+        }
+        defer { IOObjectRelease(accelerators) }
+        var busiest: Double?
+        while case let accelerator = IOIteratorNext(accelerators), accelerator != 0 {
+            defer { IOObjectRelease(accelerator) }
+            guard let statistics = property(accelerator, "PerformanceStatistics") as? [String: Any],
+                  let value = deviceUtilization(statistics: statistics)
+            else { continue }
+            busiest = max(busiest ?? 0, value)
+        }
+        return busiest
+    }
+
     private static func property(_ entry: io_registry_entry_t, _ key: String) -> Any? {
         IORegistryEntryCreateCFProperty(entry, key as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue()
     }
