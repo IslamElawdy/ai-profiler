@@ -20,6 +20,18 @@ public enum SessionProcesses {
     }
 }
 
+extension LiveSession {
+    /// "CPU 12% · 512 MB", with " · shared" when other chats are measured
+    /// through the same process; nil before there is a CPU figure. One text
+    /// for the popover row and the detail window.
+    public var usageLabel: String? {
+        guard let cpu = cpuPct else { return nil }
+        return "CPU \(Int(cpu.rounded()))%"
+            + (rssMb.map { " · \($0) MB" } ?? "")
+            + (sharesProcess == true ? " · shared" : "")
+    }
+}
+
 extension LiveSnapshot {
     /// Sets each session's `measuredPid` and `sharesProcess`: a live Claude
     /// Code session is measured through its own pid, a Codex session through

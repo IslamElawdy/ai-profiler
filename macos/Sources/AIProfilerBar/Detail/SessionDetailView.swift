@@ -88,8 +88,8 @@ struct SessionDetailView: View {
                     if let activity = live.activity { ActivityText(activity: activity) }
                 }
                 Spacer()
-                if let live, live.state.isLive, let cpu = live.cpuPct {
-                    Text("CPU \(Int(cpu.rounded()))%" + (live.rssMb.map { " · \($0) MB" } ?? ""))
+                if let live, live.state.isLive, let usage = live.usageLabel {
+                    Text(usage)
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                         .monospacedDigit()

@@ -85,3 +85,16 @@ private let rolloutB = "rollout-2026-12-20T11-00-00-bbbb.jsonl"
     #expect(measured.sessions[0].cpuPct == 12)
     #expect(measured.sessions[0].rssMb == 300)
 }
+
+@Test func usageLabelSaysWhenTheProcessIsShared() throws {
+    let snap = try snapshot([
+        session("a", source: "codex", state: "busy", file: rolloutA),
+        session("b", source: "codex", state: "busy", file: rolloutB),
+        session("claude", source: "cli", state: "busy", pid: 100),
+    ])
+    let measured = snap.withProcesses(holders: [rolloutA: 500, rolloutB: 500])
+        .withUsage([500: TreeUsage(cpuPct: 12.4, memoryMb: 512), 100: TreeUsage(cpuPct: 3, memoryMb: 90)])
+    #expect(measured.sessions[0].usageLabel == "CPU 12% · 512 MB · shared")
+    #expect(measured.sessions[2].usageLabel == "CPU 3% · 90 MB")
+    #expect(snap.sessions[2].usageLabel == nil)
+}
