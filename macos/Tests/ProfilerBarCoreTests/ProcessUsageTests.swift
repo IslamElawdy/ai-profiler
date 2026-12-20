@@ -255,3 +255,44 @@ private func twoSessionsWithPCores() -> Machine {
     #expect(SystemProcesses.performanceCoreNs(ticks: 3, coreKinds: 1) == nil)
     #expect(SystemProcesses.performanceCoreNs(ticks: 3, coreKinds: 0) == nil)
 }
+
+/// Session 100 "claude" with two "node" children.
+private func namedSession() -> Machine {
+    Machine(
+        table: [
+            ProcessEntry(pid: 100, ppid: 1, startedAt: 10, name: "claude"),
+            ProcessEntry(pid: 101, ppid: 100, startedAt: 11, name: "node"),
+            ProcessEntry(pid: 102, ppid: 100, startedAt: 12, name: "node"),
+        ],
+        counters: [
+            100: ProcessCounters(cpuNs: 5 * second, footprintBytes: 150 * mb),
+            101: ProcessCounters(cpuNs: 1 * second, footprintBytes: 40 * mb),
+            102: ProcessCounters(cpuNs: 0, footprintBytes: 10 * mb),
+        ]
+    )
+}
+
+@Test func processesAreGroupedByNameWithTheirCpuAndMemory() {
+    var sampler = ProcessUsageSampler()
+    var machine = namedSession()
+    _ = machine.sample(&sampler, roots: [100], at: 1_000)
+    machine.counters[100]?.cpuNs += 2 * second
+    machine.counters[101]?.cpuNs += 1 * second
+    machine.counters[102]?.cpuNs += 1 * second
+    let usage = machine.sample(&sampler, roots: [100], at: 1_002)
+
+    // Equal CPU: the larger memory comes first.
+    #expect(usage[100]?.processes == [
+        ProcessGroup(name: "claude", count: 1, cpuPct: 100, memoryMb: 150),
+        ProcessGroup(name: "node", count: 2, cpuPct: 100, memoryMb: 50),
+    ])
+}
+
+@Test func processesHaveNoCpuOnTheFirstSample() {
+    var sampler = ProcessUsageSampler()
+    let usage = namedSession().sample(&sampler, roots: [100], at: 1_000)
+    #expect(usage[100]?.processes == [
+        ProcessGroup(name: "claude", count: 1, cpuPct: nil, memoryMb: 150),
+        ProcessGroup(name: "node", count: 2, cpuPct: nil, memoryMb: 50),
+    ])
+}

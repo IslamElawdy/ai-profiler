@@ -10,12 +10,33 @@ public struct ProcessEntry: Equatable, Sendable {
     public let startedAt: TimeInterval
     /// The kernel's short command name (`p_comm`, at most 16 characters).
     public let name: String
+    /// The user the process runs as.
+    public let uid: uid_t
 
-    public init(pid: Int32, ppid: Int32, startedAt: TimeInterval, name: String = "") {
+    public init(pid: Int32, ppid: Int32, startedAt: TimeInterval, name: String = "", uid: uid_t = getuid()) {
         self.pid = pid
         self.ppid = ppid
         self.startedAt = startedAt
         self.name = name
+        self.uid = uid
+    }
+}
+
+/// The processes of one name inside a session's tree, e.g. 21 "Chrome
+/// Helper" processes, with their CPU and memory added up.
+public struct ProcessGroup: Codable, Equatable, Sendable {
+    public let name: String
+    public let count: Int
+    /// Average CPU over the sampling interval, 100 is one core; nil on the
+    /// first sample.
+    public let cpuPct: Double?
+    public let memoryMb: Int
+
+    public init(name: String, count: Int, cpuPct: Double?, memoryMb: Int) {
+        self.name = name
+        self.count = count
+        self.cpuPct = cpuPct
+        self.memoryMb = memoryMb
     }
 }
 
@@ -57,14 +78,18 @@ public struct TreeUsage: Equatable, Sendable {
     /// the rest ran on efficiency cores. Nil when any process of the tree had
     /// no performance-core time this interval, so the split is never partial.
     public let pCorePct: Double?
+    /// The tree's processes grouped by name: most CPU first, then most memory.
+    public let processes: [ProcessGroup]
 
     public init(
         cpuPct: Double?,
         memoryMb: Int,
         gpuPct: Double? = nil,
         insideAnotherSession: Bool = false,
-        pCorePct: Double? = nil
+        pCorePct: Double? = nil,
+        processes: [ProcessGroup] = []
     ) {
+        self.processes = processes
         self.cpuPct = cpuPct
         self.memoryMb = memoryMb
         self.gpuPct = gpuPct
@@ -120,6 +145,7 @@ public struct ProcessUsageSampler: Sendable {
             var gpuNs: UInt64 = 0
             var gpuKnown = false
             var footprint: UInt64 = 0
+            var groups: [String: (count: Int, cpuNs: UInt64, footprint: UInt64)] = [:]
             var stack = [root]
             var visited: Set<Int32> = []
             while let pid = stack.popLast() {
@@ -127,6 +153,8 @@ public struct ProcessUsageSampler: Sendable {
                 stack.append(contentsOf: children[pid] ?? [])
                 guard let current = counters(pid) else { continue }
                 footprint += current.footprintBytes
+                groups[entry.name, default: (0, 0, 0)].count += 1
+                groups[entry.name, default: (0, 0, 0)].footprint += current.footprintBytes
                 seen[pid] = Seen(
                     startedAt: entry.startedAt,
                     cpuNs: current.cpuNs,
@@ -142,6 +170,7 @@ public struct ProcessUsageSampler: Sendable {
                     windowStart: windowStart.timeIntervalSince1970
                 )
                 cpuNs += cpuUsed ?? 0
+                groups[entry.name, default: (0, 0, 0)].cpuNs += cpuUsed ?? 0
                 // Its CPU counted, so its performance-core part must be known
                 // too, now and last time; otherwise the split is left out.
                 if cpuUsed != nil {
@@ -179,13 +208,35 @@ public struct ProcessUsageSampler: Sendable {
                 memoryMb: Int((Double(footprint) / 1_048_576).rounded()),
                 gpuPct: gpuPct,
                 insideAnotherSession: Self.hasAncestor(of: root, in: rootSet, entries: entries),
-                pCorePct: pCorePct
+                pCorePct: pCorePct,
+                processes: Self.sorted(groups, seconds: seconds)
             )
         }
 
         previous = seen
         previousAt = now
         return usage
+    }
+
+    /// The groups as the session window lists them: most CPU first, then
+    /// most memory, then by name.
+    private static func sorted(
+        _ groups: [String: (count: Int, cpuNs: UInt64, footprint: UInt64)],
+        seconds: TimeInterval
+    ) -> [ProcessGroup] {
+        groups.map { name, group in
+            ProcessGroup(
+                name: name,
+                count: group.count,
+                cpuPct: seconds > 0 ? percent(group.cpuNs, of: seconds) : nil,
+                memoryMb: Int((Double(group.footprint) / 1_048_576).rounded())
+            )
+        }
+        .sorted { a, b in
+            if (a.cpuPct ?? 0) != (b.cpuPct ?? 0) { return (a.cpuPct ?? 0) > (b.cpuPct ?? 0) }
+            if a.memoryMb != b.memoryMb { return a.memoryMb > b.memoryMb }
+            return a.name < b.name
+        }
     }
 
     /// Whether a parent, grandparent… of `pid` is one of `roots`.
@@ -257,7 +308,8 @@ public enum SystemProcesses {
                 pid: proc.kp_proc.p_pid,
                 ppid: proc.kp_eproc.e_ppid,
                 startedAt: TimeInterval(start.tv_sec) + TimeInterval(start.tv_usec) / 1e6,
-                name: name
+                name: name,
+                uid: proc.kp_eproc.e_ucred.cr_uid
             )
         }
     }
@@ -355,6 +407,7 @@ extension LiveSnapshot {
             session.gpuPct = measured?.gpuPct
             session.insideAnotherSession = measured?.insideAnotherSession
             session.pCorePct = measured?.pCorePct
+            session.processes = measured?.processes
             return session
         }
         return copy

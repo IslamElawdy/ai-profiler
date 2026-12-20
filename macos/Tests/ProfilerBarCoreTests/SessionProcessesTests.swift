@@ -150,3 +150,11 @@ private func measured(cpu: Double, pCore: Double?) throws -> LiveSession {
     #expect(live.usageLabel(cpu: .perCore, cores: 10, showingCores: false) == "CPU 250% · 90 MB")
     #expect(live.usageLabel(cpu: .perCore, cores: 10) == "CPU 250% · 2.5 cores · 90 MB")
 }
+
+@Test func processGroupsReachTheSession() throws {
+    let group = ProcessGroup(name: "node", count: 2, cpuPct: 60, memoryMb: 400)
+    let snap = try snapshot([session("claude", source: "cli", state: "busy", pid: 100)])
+    let measured = snap.withProcesses(holders: [:])
+        .withUsage([100: TreeUsage(cpuPct: 1, memoryMb: 1, processes: [group])])
+    #expect(measured.sessions[0].processes == [group])
+}

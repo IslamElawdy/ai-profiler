@@ -114,6 +114,9 @@ public struct LiveSession: Decodable, Equatable, Identifiable, Sendable {
     /// The part of `cpuPct` that ran on performance cores (per core, like
     /// `cpuPct`); nil when not fully known. Only the app measures it.
     public internal(set) var pCorePct: Double?
+    /// The session's processes grouped by name, as the app measured them.
+    /// Optional so it never has to be on the wire.
+    public internal(set) var processes: [ProcessGroup]?
     /// True when the session runs inside another session's process tree, so
     /// totals count its usage once, through the outer session. Nil until
     /// measured.
