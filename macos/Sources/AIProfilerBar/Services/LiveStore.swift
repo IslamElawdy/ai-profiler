@@ -261,14 +261,21 @@ final class LiveStore {
     /// The snapshot with CPU and memory measured here rather than by `ps`,
     /// before anything — the auto-release threshold included — reads them.
     private func measured(_ snapshot: LiveSnapshot) -> LiveSnapshot {
-        let roots = snapshot.sessions.compactMap { $0.state.isLive ? $0.pid.map(Int32.init) : nil }
+        let table = SystemProcesses.table()
+        // Codex registers no pid; its codex process holds the session file open.
+        var openFiles: [Int32: [String]] = [:]
+        for entry in table where entry.name == "codex" {
+            openFiles[entry.pid] = SystemProcesses.openFiles(pid: entry.pid)
+        }
+        let resolved = snapshot.withProcesses(holders: SessionProcesses.holders(openFiles: openFiles))
+        let roots = Array(Set(resolved.sessions.compactMap { $0.state.isLive ? $0.measuredPid : nil }))
         // GPU time is read only while the menu bar shows it; unread, the
         // sampler reports it as unknown rather than as zero.
         let gpu = AppSettings.menuBarMetrics.contains(.gpu) ? GPUTime.byProcess() : nil
-        let usage = usageSampler.sample(roots: roots, table: SystemProcesses.table(), at: Date()) { pid in
+        let usage = usageSampler.sample(roots: roots, table: table, at: Date()) { pid in
             SystemProcesses.counters(pid: pid, gpuNs: gpu.map { $0[pid] ?? 0 })
         }
-        return snapshot.withUsage(usage)
+        return resolved.withUsage(usage)
     }
 
     private func collectorExited(code: Int32, stderr: String) {

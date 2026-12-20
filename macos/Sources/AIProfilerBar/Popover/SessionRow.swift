@@ -73,7 +73,8 @@ struct SessionRow: View {
                         }
                         Spacer(minLength: 0)
                         if let cpu = session.cpuPct {
-                            Text("CPU \(Int(cpu.rounded()))%" + (session.rssMb.map { " · \($0) MB" } ?? ""))
+                            Text("CPU \(Int(cpu.rounded()))%" + (session.rssMb.map { " · \($0) MB" } ?? "")
+                                + (session.sharesProcess == true ? " · shared" : ""))
                                 .font(.system(size: 10))
                                 .foregroundStyle(.secondary)
                                 .monospacedDigit()

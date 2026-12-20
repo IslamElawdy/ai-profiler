@@ -209,11 +209,34 @@ public enum SystemProcesses {
         guard sysctl(&mib, UInt32(mib.count), &procs, &size, nil, 0) == 0 else { return [] }
         return procs.prefix(size / MemoryLayout<kinfo_proc>.stride).map { proc in
             let start = proc.kp_proc.p_un.__p_starttime
+            let name = withUnsafeBytes(of: proc.kp_proc.p_comm) { bytes in
+                String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
+            }
             return ProcessEntry(
                 pid: proc.kp_proc.p_pid,
                 ppid: proc.kp_eproc.e_ppid,
-                startedAt: TimeInterval(start.tv_sec) + TimeInterval(start.tv_usec) / 1e6
+                startedAt: TimeInterval(start.tv_sec) + TimeInterval(start.tv_usec) / 1e6,
+                name: name
             )
+        }
+    }
+
+    /// Paths of the files a process has open, or none when it is gone or not
+    /// readable (another user's process). About 0.2 ms for a busy process.
+    public static func openFiles(pid: Int32) -> [String] {
+        let size = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, nil, 0)
+        guard size > 0 else { return [] }
+        var fds = [proc_fdinfo](repeating: proc_fdinfo(), count: Int(size) / MemoryLayout<proc_fdinfo>.stride)
+        let used = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, &fds, size)
+        guard used > 0 else { return [] }
+        return fds.prefix(Int(used) / MemoryLayout<proc_fdinfo>.stride).compactMap { fd in
+            guard fd.proc_fdtype == UInt32(PROX_FDTYPE_VNODE) else { return nil }
+            var info = vnode_fdinfowithpath()
+            let read = proc_pidfdinfo(pid, fd.proc_fd, PROC_PIDFDVNODEPATHINFO, &info, Int32(MemoryLayout<vnode_fdinfowithpath>.size))
+            guard read == Int32(MemoryLayout<vnode_fdinfowithpath>.size) else { return nil }
+            return withUnsafeBytes(of: info.pvip.vip_path) { bytes in
+                String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
+            }
         }
     }
 

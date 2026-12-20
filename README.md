@@ -250,7 +250,7 @@ With hooks installed, you get:
 
 ## Menu bar app (macOS)
 
-The menu bar app follows Claude Code and Codex session files and optionally [ChatGPT and Claude chats](#live-chat-monitoring-on-macos). Codex activity uses recorded turn start and completion events. Earlier today includes completed turns, even if the client remains open. Missing completion events can leave a turn marked busy. Only Claude Code exposes the process registry used here for CPU, memory, process controls and approval notifications. ChatGPT exports and generic files are available through the CLI.
+The menu bar app follows Claude Code and Codex session files and optionally [ChatGPT and Claude chats](#live-chat-monitoring-on-macos). Codex activity uses recorded turn start and completion events. A Codex chat counts as running while the `codex` process keeps its session file open. Missing completion events can leave a turn marked busy. CPU, memory and GPU come from each session's process tree: Claude Code's own process, or for Codex the `codex` process holding the chat's file (chats on one process share its figures, marked "shared"). Process controls and approval notifications use Claude Code's process registry and stay Claude Code only. ChatGPT exports and generic files are available through the CLI.
 
 ### Build locally
 
@@ -263,9 +263,8 @@ open "macos/build/AI Profiler.app"
 
 The menu bar shows how many sessions are working and today's token total. In Settings,
 **Menu bar** chooses which values it shows: working sessions, today's tokens, today's cost,
-and the CPU, memory and GPU of the Claude Code sessions (each session's whole process tree,
-so a browser a session starts for tests counts too). Codex sessions are not in these three
-yet: their files name no process to measure. The popover
+and the CPU, memory and GPU of the AI sessions, Claude Code and Codex (each session's whole
+process tree, so a browser a session starts for tests counts too). The popover
 lists each session with its source, state, model, context size, tokens, CPU and memory,
 plus a tokens-per-minute sparkline and — with hooks installed — the tool running right
 now. Optional notifications fire when Claude finishes a long run or waits for approval.
