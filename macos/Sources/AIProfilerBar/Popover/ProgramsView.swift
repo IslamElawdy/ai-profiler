@@ -39,8 +39,10 @@ struct ProgramsView: View {
         }
         .frame(minWidth: 460, minHeight: 320)
         .searchable(text: $query, placement: .toolbar, prompt: "Filter programs")
-        .onAppear { monitor.beginWatching(programs: true) }
-        .onDisappear { monitor.endWatching(programs: true) }
+        .whileOnScreen(
+            start: { monitor.beginWatching(programs: true) },
+            stop: { monitor.endWatching(programs: true) }
+        )
     }
 
     private var rows: [ProgramUsage] {

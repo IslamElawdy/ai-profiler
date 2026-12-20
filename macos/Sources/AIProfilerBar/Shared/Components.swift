@@ -1,3 +1,4 @@
+import AppKit
 import ProfilerBarCore
 import SwiftUI
 
@@ -52,17 +53,12 @@ extension SessionSource {
 /// Status dot; a working session pulses so the eye finds it in the list.
 struct StateDot: View {
     let state: SessionState
-    @State private var pulse = false
 
     var body: some View {
         ZStack {
             if state == .busy || state == .waiting {
-                Circle()
-                    .fill(state.color.opacity(0.35))
+                PulseRing(color: NSColor(state.color.opacity(0.35)))
                     .frame(width: 14, height: 14)
-                    .scaleEffect(pulse ? 1.0 : 0.5)
-                    .opacity(pulse ? 0 : 1)
-                    .animation(.easeOut(duration: 1.4).repeatForever(autoreverses: false), value: pulse)
             }
             if state == .ended {
                 Circle().strokeBorder(state.color, lineWidth: 1.5).frame(width: 8, height: 8)
@@ -71,8 +67,62 @@ struct StateDot: View {
             }
         }
         .frame(width: 14, height: 14)
-        .onAppear { pulse = true }
         .help(state.label)
+    }
+}
+
+/// The ring that grows and fades behind a working session's dot. A Core
+/// Animation layer rather than a SwiftUI animation: SwiftUI re-ran the
+/// popover's whole view graph on every frame of a repeating animation,
+/// about a sixth of a core while the popover was open. Still when the user
+/// asked macOS to reduce motion.
+private struct PulseRing: NSViewRepresentable {
+    let color: NSColor
+
+    func makeNSView(context: Context) -> PulseView { PulseView() }
+
+    func updateNSView(_ view: PulseView, context: Context) {
+        view.color = color
+    }
+
+    final class PulseView: NSView {
+        private let ring = CAShapeLayer()
+
+        var color: NSColor = .clear {
+            didSet { ring.fillColor = color.cgColor }
+        }
+
+        override init(frame: NSRect) {
+            super.init(frame: frame)
+            wantsLayer = true
+            layer?.addSublayer(ring)
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        override func layout() {
+            super.layout()
+            ring.frame = bounds
+            ring.path = CGPath(ellipseIn: bounds, transform: nil)
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            ring.removeAllAnimations()
+            guard window != nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+            let scale = CABasicAnimation(keyPath: "transform.scale")
+            scale.fromValue = 0.5
+            scale.toValue = 1
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 1
+            fade.toValue = 0
+            let pulse = CAAnimationGroup()
+            pulse.animations = [scale, fade]
+            pulse.duration = 1.4
+            pulse.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            pulse.repeatCount = .infinity
+            ring.add(pulse, forKey: "pulse")
+        }
     }
 }
 

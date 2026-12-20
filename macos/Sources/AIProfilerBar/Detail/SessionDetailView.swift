@@ -59,14 +59,9 @@ struct SessionDetailView: View {
         .frame(minWidth: 880, minHeight: 520)
         .navigationTitle(store.session(id: sessionId)?.displayTitle ?? "Session")
         .toolbar { toolbarItems }
-        .onAppear {
-            store.beginWatching()
-            store.beginProfile(id: sessionId)
-        }
-        .onDisappear {
-            store.endWatching()
-            store.endProfile(id: sessionId)
-        }
+        .onAppear { store.beginProfile(id: sessionId) }
+        .onDisappear { store.endProfile(id: sessionId) }
+        .whileOnScreen(start: { store.beginWatching() }, stop: { store.endWatching() })
     }
 
     // MARK: Header

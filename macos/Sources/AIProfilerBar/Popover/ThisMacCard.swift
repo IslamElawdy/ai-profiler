@@ -55,8 +55,10 @@ struct ThisMacCard: View {
         .padding(.horizontal, 14)
         .padding(.top, 8)
         .padding(.bottom, collapsed ? 6 : 10)
-        .onAppear { monitor.beginWatching(programs: false) }
-        .onDisappear { monitor.endWatching(programs: false) }
+        .whileOnScreen(
+            start: { monitor.beginWatching(programs: false) },
+            stop: { monitor.endWatching(programs: false) }
+        )
     }
 
     private var title: some View {
@@ -113,7 +115,8 @@ private struct Gauge: View {
                     .trim(from: 0, to: min(max(fraction ?? 0, 0), 1))
                     .stroke(color, style: StrokeStyle(lineWidth: 5, lineCap: .round))
                     .rotationEffect(.degrees(-90))
-                    .animation(.easeOut(duration: 0.4), value: fraction)
+                // No animation: easing three rings every 2 seconds re-laid
+                // out the whole popover on each frame, about a tenth of a core.
                 Text(ThisMacText.percent(fraction.map { $0 * 100 }))
                     .font(.system(size: 10, weight: .semibold, design: .rounded))
                     .monospacedDigit()
