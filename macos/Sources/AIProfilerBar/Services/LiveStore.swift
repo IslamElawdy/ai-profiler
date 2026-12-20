@@ -33,6 +33,9 @@ final class LiveStore {
     private(set) var releaseHistory = LiveStore.loadReleaseHistory()
 
     @ObservationIgnored private var collector: CollectorProcess?
+    /// The Codex files last reported to the collector; nil until the running
+    /// collector has been told, so a restarted one hears it again.
+    @ObservationIgnored private var reportedOpenCodex: Set<String>?
     @ObservationIgnored private var restartDelay: TimeInterval = 1
     @ObservationIgnored private var watchers = 0
     @ObservationIgnored let notifier = Notifier()
@@ -79,6 +82,7 @@ final class LiveStore {
         do {
             try process.start()
             collector = process
+            reportedOpenCodex = nil
             process.setRate(milliseconds: watchers > 0 ? Self.fastRateMs : Self.slowRateMs)
         } catch {
             status = .failed("Could not start \(command.description): \(error.localizedDescription)")
@@ -267,7 +271,13 @@ final class LiveStore {
         for entry in table where entry.name == "codex" {
             openFiles[entry.pid] = SystemProcesses.openFiles(pid: entry.pid)
         }
-        let resolved = snapshot.withProcesses(holders: SessionProcesses.holders(openFiles: openFiles))
+        let holders = SessionProcesses.holders(openFiles: openFiles)
+        let open = Set(holders.keys)
+        if open != reportedOpenCodex {
+            collector?.reportOpenCodexFiles(open)
+            reportedOpenCodex = open
+        }
+        let resolved = snapshot.withProcesses(holders: holders)
         let roots = Array(Set(resolved.sessions.compactMap { $0.state.isLive ? $0.measuredPid : nil }))
         // GPU time is read only while the menu bar shows it; unread, the
         // sampler reports it as unknown rather than as zero.

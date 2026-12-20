@@ -125,7 +125,16 @@ export interface LiveError {
 export type LiveMessage = LiveSnapshot | LiveProfile | LiveProfileError | LiveError;
 
 /** Commands the consumer may write to stdin, one JSON object per line. */
-export type LiveCommand = { cmd: "rate"; ms: number } | { cmd: "refresh" } | { cmd: "profile"; id: string };
+export type LiveCommand =
+  | { cmd: "rate"; ms: number }
+  | { cmd: "refresh" }
+  | { cmd: "profile"; id: string }
+  /**
+   * The Codex session files a running client holds open, by file name. The
+   * menu bar app finds them; the collector keeps those chats listed even when
+   * they were last written before today.
+   */
+  | { cmd: "codex-open"; files: string[] };
 
 export const BURN_MINUTES = 30;
 

@@ -183,6 +183,20 @@ public final class CollectorProcess {
         send(#"{"cmd":"refresh"}"#)
     }
 
+    /// Tells the collector which Codex session files a running client holds
+    /// open, so it keeps those chats listed even when they were last written
+    /// before today.
+    public func reportOpenCodexFiles(_ files: Set<String>) {
+        send(Self.codexOpenCommand(files: Array(files)))
+    }
+
+    /// One `codex-open` line: file names only, sorted, as compact JSON.
+    public static func codexOpenCommand(files: [String]) -> String {
+        let body: [String: Any] = ["cmd": "codex-open", "files": files.sorted()]
+        let data = (try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data()
+        return String(decoding: data, as: UTF8.self)
+    }
+
     private func send(_ line: String) {
         guard let stdin, isRunning else { return }
         try? stdin.write(contentsOf: Data((line + "\n").utf8))

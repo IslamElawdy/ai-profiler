@@ -9,13 +9,21 @@ const MAX_RATE_MS = 60_000;
 
 export function parseCommand(line: string): LiveCommand | null {
   try {
-    const parsed = JSON.parse(line) as Partial<LiveCommand> & { ms?: unknown; id?: unknown };
+    const parsed = JSON.parse(line) as Partial<LiveCommand> & { ms?: unknown; id?: unknown; files?: unknown };
     if (parsed.cmd === "refresh") return { cmd: "refresh" };
     if (parsed.cmd === "rate" && typeof parsed.ms === "number" && Number.isFinite(parsed.ms)) {
       return { cmd: "rate", ms: Math.min(MAX_RATE_MS, Math.max(MIN_RATE_MS, parsed.ms)) };
     }
     if (parsed.cmd === "profile" && typeof parsed.id === "string" && parsed.id.length > 0) {
       return { cmd: "profile", id: parsed.id };
+    }
+    if (parsed.cmd === "codex-open" && Array.isArray(parsed.files)) {
+      // Bare file names only: the collector matches them during its own walk
+      // of the Codex sessions folder and never opens a path it was sent.
+      const files = parsed.files.filter(
+        (f): f is string => typeof f === "string" && /^rollout-[^/\\]+\.jsonl$/.test(f),
+      );
+      return { cmd: "codex-open", files };
     }
   } catch {
     // not a command
@@ -115,6 +123,7 @@ export async function runLive({
         return;
       }
       if (command.cmd === "rate") rateMs = command.ms;
+      if (command.cmd === "codex-open") collector.setOpenCodexFiles(command.files);
       void tick(true);
     });
     input.on("close", () => {

@@ -91,6 +91,7 @@ export class LiveCollector {
   private readonly now: () => number;
   private readonly trackers = new Map<string, SessionTracker>();
   private lastDiscovery = Number.NEGATIVE_INFINITY;
+  private openCodex = new Set<string>();
   private hooks = false;
 
   constructor(private readonly options: CollectorOptions) {
@@ -98,6 +99,18 @@ export class LiveCollector {
     this.registryDir = options.registryDir;
     this.profilerDir = options.profilerDir ?? defaultProfilerDir();
     this.now = options.now ?? Date.now;
+  }
+
+  /**
+   * Codex session files a running client holds open (file names). Such a
+   * chat is listed even when it was last written before today, the way a
+   * Claude Code session still running from yesterday is.
+   */
+  setOpenCodexFiles(files: string[]): void {
+    const next = new Set(files);
+    if (next.size === this.openCodex.size && [...next].every((f) => this.openCodex.has(f))) return;
+    this.openCodex = next;
+    this.lastDiscovery = Number.NEGATIVE_INFINITY;
   }
 
   async collect(): Promise<LiveSnapshot> {
@@ -236,7 +249,8 @@ export class LiveCollector {
       }
       if (!name.startsWith("rollout-") || !name.endsWith(".jsonl")) continue;
       const id = transcriptId(name);
-      if (!/^[a-f0-9-]{36}$/i.test(id) || this.trackers.has(id) || (mtimeOf(path) ?? 0) < dayStart) continue;
+      if (!/^[a-f0-9-]{36}$/i.test(id) || this.trackers.has(id)) continue;
+      if (!this.openCodex.has(name) && (mtimeOf(path) ?? 0) < dayStart) continue;
       this.trackerFor(id).main = {
         tail: new LineTail(path),
         state: new TranscriptState(false),
@@ -319,7 +333,8 @@ export class LiveCollector {
         lastAt = state.lastAt;
     }
 
-    if (!entry && (lastAt === undefined || lastAt < dayStart)) return null;
+    const open = codex !== undefined && this.openCodex.has(basename(tracker.main!.tail.path));
+    if (!entry && !open && (lastAt === undefined || lastAt < dayStart)) return null;
 
     const parts = codex
       ? [codex.get(dayStart)]

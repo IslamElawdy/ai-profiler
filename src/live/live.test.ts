@@ -211,6 +211,80 @@ describe("parseCommand", () => {
   });
 });
 
+describe("parseCommand codex-open", () => {
+  it("keeps only Codex session file names", () => {
+    expect(
+      parseCommand(
+        JSON.stringify({
+          cmd: "codex-open",
+          files: ["rollout-2026-12-19T23-05-42-0a.jsonl", "/etc/passwd", "../rollout-x.jsonl", 7, "notes.jsonl"],
+        }),
+      ),
+    ).toEqual({ cmd: "codex-open", files: ["rollout-2026-12-19T23-05-42-0a.jsonl"] });
+    expect(parseCommand('{"cmd":"codex-open","files":[]}')).toEqual({ cmd: "codex-open", files: [] });
+    expect(parseCommand('{"cmd":"codex-open"}')).toBeNull();
+  });
+});
+
+describe("LiveCollector with open Codex chats", () => {
+  const NOW = T0 + 5 * 60_000;
+  const ID = "01a29056-e282-7530-81e4-2a228fb7836c";
+  const NAME = `rollout-2026-09-18T23-05-42-${ID}.jsonl`;
+
+  function setup() {
+    const codex = join(dir, "codex", "2026", "09", "18");
+    mkdirSync(codex, { recursive: true });
+    const path = join(codex, NAME);
+    // Last written the day before: before midnight of NOW's day.
+    const yesterday = T0 - 86_400_000;
+    writeFileSync(
+      path,
+      [
+        { timestamp: new Date(yesterday).toISOString(), type: "session_meta", payload: { cwd: "/Users/me/app" } },
+        { timestamp: new Date(yesterday + 1000).toISOString(), type: "event_msg", payload: { type: "task_complete" } },
+      ]
+        .map((r) => JSON.stringify(r))
+        .join("\n") + "\n",
+    );
+    utimesSync(path, new Date(yesterday), new Date(yesterday));
+    const collector = new LiveCollector({
+      generatorVersion: "9.9.9-test",
+      projectsDir: join(dir, "projects"),
+      registryDir: join(dir, "sessions"),
+      profilerDir: join(dir, "profiler"),
+      codexDir: join(dir, "codex"),
+      now: () => NOW,
+      isAlive: () => true,
+      hooksInstalled: () => true,
+      sampleProcs: async () => new Map(),
+    });
+    return collector;
+  }
+
+  it("leaves out a Codex chat last written before today", async () => {
+    const snapshot = await setup().collect();
+    expect(snapshot.sessions.map((s) => s.id)).toEqual([]);
+  });
+
+  it("lists it while the app reports its file open, without today's tokens", async () => {
+    const collector = setup();
+    collector.setOpenCodexFiles([NAME]);
+    const snapshot = await collector.collect();
+    expect(snapshot.sessions.map((s) => [s.id, s.source, s.state])).toEqual([[ID, "codex", "ended"]]);
+    expect(snapshot.sessions[0]!.tokensToday).toBe(0);
+    expect(snapshot.today.tokens).toBe(0);
+  });
+
+  it("drops it again once the file is closed", async () => {
+    const collector = setup();
+    collector.setOpenCodexFiles([NAME]);
+    await collector.collect();
+    collector.setOpenCodexFiles([]);
+    const snapshot = await collector.collect();
+    expect(snapshot.sessions.map((s) => s.id)).toEqual([]);
+  });
+});
+
 describe("LiveCollector", () => {
   const NOW = T0 + 5 * 60_000;
 

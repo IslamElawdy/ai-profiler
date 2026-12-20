@@ -98,3 +98,12 @@ private let rolloutB = "rollout-2026-12-20T11-00-00-bbbb.jsonl"
     #expect(measured.sessions[2].usageLabel == "CPU 3% · 90 MB")
     #expect(snap.sessions[2].usageLabel == nil)
 }
+
+@Test func openCodexCommandListsTheFileNamesSorted() throws {
+    let line = CollectorProcess.codexOpenCommand(files: [rolloutB, rolloutA])
+    let parsed = try #require(try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
+    #expect(parsed["cmd"] as? String == "codex-open")
+    #expect(parsed["files"] as? [String] == [rolloutA, rolloutB])
+    #expect(!line.contains("\n"))
+    #expect(CollectorProcess.codexOpenCommand(files: []) == #"{"cmd":"codex-open","files":[]}"#)
+}
