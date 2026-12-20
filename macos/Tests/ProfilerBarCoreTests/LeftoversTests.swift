@@ -1,0 +1,88 @@
+import Foundation
+import Testing
+@testable import ProfilerBarCore
+
+private let session = LeftoverTracker.Session(id: "s1", title: "Build the app", root: 100)
+
+/// launchd, the session's process 100 and its child 101 "yes".
+private func table(child ppid: Int32 = 100, childUid: uid_t = getuid(), withRoot: Bool = true) -> [ProcessEntry] {
+    var table = [ProcessEntry(pid: 1, ppid: 0, startedAt: 1, name: "launchd", uid: 0)]
+    if withRoot { table.append(ProcessEntry(pid: 100, ppid: 1, startedAt: 10, name: "claude")) }
+    table.append(ProcessEntry(pid: 101, ppid: ppid, startedAt: 11, name: "yes", uid: childUid))
+    return table
+}
+
+private func at(_ seconds: TimeInterval) -> Date { Date(timeIntervalSince1970: 1_000 + seconds) }
+
+@Test func aProcessHandedToLaunchdIsALeftoverAfterAMinute() {
+    var tracker = LeftoverTracker()
+    #expect(tracker.update(table: table(), sessions: [session], at: at(0)).isEmpty)
+    #expect(tracker.update(table: table(child: 1), sessions: [session], at: at(1)).isEmpty)
+    #expect(tracker.update(table: table(child: 1), sessions: [session], at: at(30)).isEmpty)
+
+    let leftovers = tracker.update(table: table(child: 1), sessions: [session], at: at(62))
+    #expect(leftovers.map(\.pid) == [101])
+    #expect(leftovers.first?.name == "yes")
+    #expect(leftovers.first?.sessionId == "s1")
+    #expect(leftovers.first?.sessionTitle == "Build the app")
+}
+
+@Test func aChildStillBelowItsSessionProcessIsNotALeftover() {
+    var tracker = LeftoverTracker()
+    _ = tracker.update(table: table(), sessions: [session], at: at(0))
+    // The chat closed, but its process (a Codex service) still runs the child.
+    for second in [1.0, 61, 200] {
+        #expect(tracker.update(table: table(), sessions: [], at: at(second)).isEmpty)
+    }
+}
+
+@Test func childrenOfAnExitedSessionProcessBecomeLeftovers() {
+    var tracker = LeftoverTracker()
+    _ = tracker.update(table: table(), sessions: [session], at: at(0))
+    #expect(tracker.update(table: table(child: 1, withRoot: false), sessions: [], at: at(1)).isEmpty)
+    #expect(tracker.update(table: table(child: 1, withRoot: false), sessions: [], at: at(62)).map(\.pid) == [101])
+}
+
+@Test func aLeftoverWithChildrenIsOneEntry() {
+    var before = table()
+    before.append(ProcessEntry(pid: 102, ppid: 101, startedAt: 12, name: "Chrome Helper"))
+    var after = table(child: 1)
+    after.append(ProcessEntry(pid: 102, ppid: 101, startedAt: 12, name: "Chrome Helper"))
+
+    var tracker = LeftoverTracker()
+    _ = tracker.update(table: before, sessions: [session], at: at(0))
+    _ = tracker.update(table: after, sessions: [session], at: at(1))
+    #expect(tracker.update(table: after, sessions: [session], at: at(62)).map(\.pid) == [101])
+}
+
+@Test func aReusedPidIsNotALeftover() {
+    var tracker = LeftoverTracker()
+    _ = tracker.update(table: table(), sessions: [session], at: at(0))
+    // 101 exited; a new process got the number, under launchd.
+    var reused = table()
+    reused.removeLast()
+    reused.append(ProcessEntry(pid: 101, ppid: 1, startedAt: 500, name: "yes"))
+    for second in [1.0, 62, 200] {
+        #expect(tracker.update(table: reused, sessions: [session], at: at(second)).isEmpty)
+    }
+}
+
+@Test func anotherUsersProcessIsNeverALeftover() {
+    var tracker = LeftoverTracker()
+    _ = tracker.update(table: table(childUid: 0), sessions: [session], at: at(0))
+    _ = tracker.update(table: table(child: 1, childUid: 0), sessions: [session], at: at(1))
+    #expect(tracker.update(table: table(child: 1, childUid: 0), sessions: [session], at: at(62)).isEmpty)
+}
+
+@Test func aLeftoverBackInsideALiveSessionIsNoLongerListed() {
+    var tracker = LeftoverTracker()
+    _ = tracker.update(table: table(), sessions: [session], at: at(0))
+    _ = tracker.update(table: table(child: 1), sessions: [session], at: at(1))
+    #expect(tracker.update(table: table(child: 1), sessions: [session], at: at(62)).count == 1)
+
+    // Another live session's shell adopted it.
+    let other = LeftoverTracker.Session(id: "s2", title: "Other", root: 200)
+    var adopted = table(child: 200)
+    adopted.append(ProcessEntry(pid: 200, ppid: 1, startedAt: 20, name: "claude"))
+    #expect(tracker.update(table: adopted, sessions: [session, other], at: at(70)).isEmpty)
+}

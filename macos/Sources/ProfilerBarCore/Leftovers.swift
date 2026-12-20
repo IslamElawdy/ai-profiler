@@ -1,0 +1,144 @@
+import Foundation
+
+/// A process an AI session started that kept running after it was cut off
+/// from the session's process: a dev server, a headless browser, a test
+/// runner left behind when its command or the session ended.
+public struct Leftover: Equatable, Sendable, Identifiable {
+    public let pid: Int32
+    /// When the process started, in seconds since 1970; with `pid` it names
+    /// this process and no later one that reuses the number.
+    public let startedAt: TimeInterval
+    public let name: String
+    public let sessionId: String
+    public let sessionTitle: String
+
+    public var id: String { "\(pid)-\(startedAt)" }
+
+    public init(pid: Int32, startedAt: TimeInterval, name: String, sessionId: String, sessionTitle: String) {
+        self.pid = pid
+        self.startedAt = startedAt
+        self.name = name
+        self.sessionId = sessionId
+        self.sessionTitle = sessionTitle
+    }
+}
+
+/// Finds leftovers. Once a process loses its parent, macOS hands it to
+/// launchd and nothing links it to the session any more, so the tracker
+/// remembers every process it sees below a session's process and reports it
+/// once that process has not been among its ancestors for `grace` seconds.
+/// It only knows what it saw: nothing from before the app started.
+public struct LeftoverTracker: Sendable {
+    /// A live session and the process the app measures for it.
+    public struct Session: Sendable {
+        public let id: String
+        public let title: String
+        public let root: Int32
+
+        public init(id: String, title: String, root: Int32) {
+            self.id = id
+            self.title = title
+            self.root = root
+        }
+    }
+
+    private struct Key: Hashable, Sendable {
+        let pid: Int32
+        let startedAt: TimeInterval
+    }
+
+    private struct Origin: Sendable {
+        let sessionId: String
+        let sessionTitle: String
+        let root: Key
+        let name: String
+        /// When it was first seen cut off from `root`; nil while it is not.
+        var cutOffSince: Date?
+    }
+
+    private let grace: TimeInterval
+    private let ownUid: uid_t
+    private var remembered: [Key: Origin] = [:]
+
+    public init(grace: TimeInterval = 60, ownUid: uid_t = getuid()) {
+        self.grace = grace
+        self.ownUid = ownUid
+    }
+
+    /// The leftovers now, oldest process first. A leftover whose parent is
+    /// also one is left out: it is part of its parent's tree.
+    public mutating func update(table: [ProcessEntry], sessions: [Session], at now: Date) -> [Leftover] {
+        let entries = Dictionary(table.map { ($0.pid, $0) }, uniquingKeysWith: { first, _ in first })
+        var children: [Int32: [Int32]] = [:]
+        for entry in table where entry.ppid != entry.pid {
+            children[entry.ppid, default: []].append(entry.pid)
+        }
+        let roots = Set(sessions.map(\.root))
+
+        // Everything inside a live session's tree now, and what to remember.
+        var inLive: Set<Int32> = []
+        for session in sessions {
+            guard let rootEntry = entries[session.root] else { continue }
+            let root = Key(pid: session.root, startedAt: rootEntry.startedAt)
+            var stack = [session.root]
+            while let pid = stack.popLast() {
+                guard inLive.insert(pid).inserted, let entry = entries[pid] else { continue }
+                stack.append(contentsOf: children[pid] ?? [])
+                let key = Key(pid: pid, startedAt: entry.startedAt)
+                guard pid != session.root, !roots.contains(pid), entry.uid == ownUid,
+                      remembered[key] == nil
+                else { continue }
+                remembered[key] = Origin(
+                    sessionId: session.id,
+                    sessionTitle: session.title,
+                    root: root,
+                    name: entry.name,
+                    cutOffSince: nil
+                )
+            }
+        }
+
+        var found: [Key: Origin] = [:]
+        for (key, origin) in remembered {
+            // Exited, or the number now belongs to another process.
+            guard let entry = entries[key.pid], entry.startedAt == key.startedAt else {
+                remembered[key] = nil
+                continue
+            }
+            if inLive.contains(key.pid) || Self.isBelow(entry, root: origin.root, in: entries) {
+                remembered[key]?.cutOffSince = nil
+                continue
+            }
+            let since = origin.cutOffSince ?? now
+            remembered[key]?.cutOffSince = since
+            if now.timeIntervalSince(since) >= grace { found[key] = origin }
+        }
+
+        let foundPids = Set(found.keys.map(\.pid))
+        return found
+            .filter { key, _ in !foundPids.contains(entries[key.pid]?.ppid ?? 0) }
+            .map { key, origin in
+                Leftover(
+                    pid: key.pid,
+                    startedAt: key.startedAt,
+                    name: origin.name,
+                    sessionId: origin.sessionId,
+                    sessionTitle: origin.sessionTitle
+                )
+            }
+            .sorted { ($0.startedAt, $0.pid) < ($1.startedAt, $1.pid) }
+    }
+
+    /// Whether `root` (the same process, not a reused pid) is a parent,
+    /// grandparent… of `entry`.
+    private static func isBelow(_ entry: ProcessEntry, root: Key, in entries: [Int32: ProcessEntry]) -> Bool {
+        var current = entries[entry.ppid]
+        var steps = 0
+        while let ancestor = current, ancestor.pid > 1, steps < entries.count {
+            if ancestor.pid == root.pid { return ancestor.startedAt == root.startedAt }
+            current = entries[ancestor.ppid]
+            steps += 1
+        }
+        return false
+    }
+}
