@@ -58,3 +58,12 @@ private func eventually(_ seconds: TimeInterval, _ condition: () -> Bool) -> Boo
     // Clean up with the right start time.
     _ = ProcessEnd.endTree(pid: shell.pid, startedAt: shell.startedAt, grace: 2)
 }
+
+@Test func endTreeSparesTheGivenProcessesAndWhatRunsBelowThem() throws {
+    let shell = try ShellWithChild.start()
+    // The child stands in for a live session started from the shell.
+    #expect(ProcessEnd.endTree(pid: shell.pid, startedAt: shell.startedAt, sparing: [shell.child]))
+    #expect(eventually(6) { !shell.process.isRunning })
+    #expect(shell.childIsRunning())
+    kill(shell.child, SIGTERM)
+}

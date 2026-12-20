@@ -51,7 +51,6 @@ public struct LeftoverTracker: Sendable {
         let sessionId: String
         let sessionTitle: String
         let root: Key
-        let name: String
         /// When it was first seen cut off from `root`; nil while it is not.
         var cutOffSince: Date?
     }
@@ -59,6 +58,9 @@ public struct LeftoverTracker: Sendable {
     private let grace: TimeInterval
     private let ownUid: uid_t
     private var remembered: [Key: Origin] = [:]
+    /// Every process seen as a live session's process: never a leftover,
+    /// even once the collector loses track of its session.
+    private var sessionRoots: Set<Key> = []
 
     public init(grace: TimeInterval = 60, ownUid: uid_t = getuid()) {
         self.grace = grace
@@ -74,6 +76,22 @@ public struct LeftoverTracker: Sendable {
             children[entry.ppid, default: []].append(entry.pid)
         }
         let roots = Set(sessions.map(\.root))
+        sessionRoots = sessionRoots.filter { entries[$0.pid]?.startedAt == $0.startedAt }
+        for session in sessions {
+            if let entry = entries[session.root] {
+                sessionRoots.insert(Key(pid: session.root, startedAt: entry.startedAt))
+            }
+        }
+
+        // The parents, grandparents… of live sessions' processes: ending one
+        // would end a session, so none of them is reported.
+        var hostsLive: Set<Int32> = []
+        for session in sessions {
+            var current = entries[session.root].flatMap { entries[$0.ppid] }
+            while let ancestor = current, ancestor.pid > 1, hostsLive.insert(ancestor.pid).inserted {
+                current = entries[ancestor.ppid]
+            }
+        }
 
         // Everything inside a live session's tree now, and what to remember.
         var inLive: Set<Int32> = []
@@ -85,45 +103,50 @@ public struct LeftoverTracker: Sendable {
                 guard inLive.insert(pid).inserted, let entry = entries[pid] else { continue }
                 stack.append(contentsOf: children[pid] ?? [])
                 let key = Key(pid: pid, startedAt: entry.startedAt)
-                guard pid != session.root, !roots.contains(pid), entry.uid == ownUid,
-                      remembered[key] == nil
+                guard pid != session.root, !roots.contains(pid), !sessionRoots.contains(key),
+                      entry.uid == ownUid, remembered[key] == nil
                 else { continue }
                 remembered[key] = Origin(
                     sessionId: session.id,
                     sessionTitle: session.title,
                     root: root,
-                    name: entry.name,
                     cutOffSince: nil
                 )
             }
         }
 
-        var found: [Key: Origin] = [:]
+        var found: [Key: (origin: Origin, name: String)] = [:]
         for (key, origin) in remembered {
-            // Exited, or the number now belongs to another process.
-            guard let entry = entries[key.pid], entry.startedAt == key.startedAt else {
+            // Exited, or the number now belongs to another process; or it
+            // turned out to be a session's own process.
+            guard let entry = entries[key.pid], entry.startedAt == key.startedAt,
+                  !sessionRoots.contains(key)
+            else {
                 remembered[key] = nil
                 continue
             }
-            if inLive.contains(key.pid) || Self.isBelow(entry, root: origin.root, in: entries) {
+            if inLive.contains(key.pid) || hostsLive.contains(key.pid)
+                || Self.isBelow(entry, root: origin.root, in: entries)
+            {
                 remembered[key]?.cutOffSince = nil
                 continue
             }
             let since = origin.cutOffSince ?? now
             remembered[key]?.cutOffSince = since
-            if now.timeIntervalSince(since) >= grace { found[key] = origin }
+            // Named as it is now: `sh -c` may have become the server it ran.
+            if now.timeIntervalSince(since) >= grace { found[key] = (origin, entry.name) }
         }
 
         let foundPids = Set(found.keys.map(\.pid))
         return found
             .filter { key, _ in !foundPids.contains(entries[key.pid]?.ppid ?? 0) }
-            .map { key, origin in
+            .map { key, value in
                 Leftover(
                     pid: key.pid,
                     startedAt: key.startedAt,
-                    name: origin.name,
-                    sessionId: origin.sessionId,
-                    sessionTitle: origin.sessionTitle
+                    name: value.name,
+                    sessionId: value.origin.sessionId,
+                    sessionTitle: value.origin.sessionTitle
                 )
             }
             .sorted { ($0.startedAt, $0.pid) < ($1.startedAt, $1.pid) }

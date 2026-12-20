@@ -7,11 +7,15 @@ public enum ProcessEnd {
     /// its workers down itself; SIGKILL for any still there after `grace`.
     /// Every process is checked by its start time right before each signal,
     /// so a pid that exited and was handed to a new process is never hit.
-    /// Returns false, and signals nothing, when `pid` no longer started at
-    /// `startedAt`. Blocks for up to `grace`, so call it off the main thread.
-    public static func endTree(pid: Int32, startedAt: TimeInterval, grace: TimeInterval = 5) -> Bool {
+    /// The processes in `sparing` (live sessions) and everything below them
+    /// are left alone. Returns false, and signals nothing, when `pid` no
+    /// longer started at `startedAt` or is spared. Blocks for up to `grace`,
+    /// so call it off the main thread.
+    public static func endTree(pid: Int32, startedAt: TimeInterval, grace: TimeInterval = 5, sparing: Set<Int32> = []) -> Bool {
         let table = SystemProcesses.table()
-        guard let root = table.first(where: { $0.pid == pid }), sameStart(root.startedAt, startedAt) else {
+        guard let root = table.first(where: { $0.pid == pid }), sameStart(root.startedAt, startedAt),
+              !sparing.contains(pid)
+        else {
             return false
         }
         var children: [Int32: [ProcessEntry]] = [:]
@@ -23,7 +27,9 @@ public enum ProcessEnd {
         var seen: Set<Int32> = [root.pid]
         var next = 0
         while next < tree.count {
-            for child in children[tree[next].pid] ?? [] where seen.insert(child.pid).inserted {
+            for child in children[tree[next].pid] ?? []
+            where !sparing.contains(child.pid) && seen.insert(child.pid).inserted
+            {
                 tree.append(child)
             }
             next += 1

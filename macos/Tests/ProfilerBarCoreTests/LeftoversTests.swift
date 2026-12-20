@@ -102,3 +102,52 @@ private func leftover(_ name: String, from title: String = "Build the app") -> L
     #expect(LeftoverPrompt.title(several) == "End 2 leftover processes?")
     #expect(LeftoverPrompt.message(several, memoryMb: 2_150) == "They and the processes they started are asked to quit, and forced to after 5 seconds. Frees about 2.1 GB; anything they had not saved is lost.")
 }
+
+/// Session A (100) ran `bash` (101), which started session B (102).
+private func nested(bashParent: Int32, withA: Bool = true) -> [ProcessEntry] {
+    var table = [ProcessEntry(pid: 1, ppid: 0, startedAt: 1, name: "launchd", uid: 0)]
+    if withA { table.append(ProcessEntry(pid: 100, ppid: 1, startedAt: 10, name: "claude")) }
+    table.append(ProcessEntry(pid: 101, ppid: bashParent, startedAt: 11, name: "bash"))
+    table.append(ProcessEntry(pid: 102, ppid: 101, startedAt: 12, name: "claude"))
+    return table
+}
+
+@Test func aProcessThatHostsALiveSessionIsNotALeftover() {
+    let a = LeftoverTracker.Session(id: "a", title: "A", root: 100)
+    let b = LeftoverTracker.Session(id: "b", title: "B", root: 102)
+    var tracker = LeftoverTracker()
+    _ = tracker.update(table: nested(bashParent: 100), sessions: [a, b], at: at(0))
+    // A ended; its bash went to launchd with session B still running below it.
+    _ = tracker.update(table: nested(bashParent: 1, withA: false), sessions: [b], at: at(1))
+    #expect(tracker.update(table: nested(bashParent: 1, withA: false), sessions: [b], at: at(62)).isEmpty)
+}
+
+@Test func aSessionProcessIsNeverALeftoverEvenAfterItLeavesTheList() {
+    let a = LeftoverTracker.Session(id: "a", title: "A", root: 100)
+    let b = LeftoverTracker.Session(id: "b", title: "B", root: 102)
+    let launchd = ProcessEntry(pid: 1, ppid: 0, startedAt: 1, name: "launchd", uid: 0)
+    let before = [
+        launchd,
+        ProcessEntry(pid: 100, ppid: 1, startedAt: 10, name: "claude"),
+        ProcessEntry(pid: 102, ppid: 100, startedAt: 12, name: "claude"),
+    ]
+    let after = [launchd, ProcessEntry(pid: 102, ppid: 1, startedAt: 12, name: "claude")]
+    var tracker = LeftoverTracker()
+    // B's process shows up inside A before the collector reports B.
+    _ = tracker.update(table: before, sessions: [a], at: at(0))
+    _ = tracker.update(table: before, sessions: [a, b], at: at(1))
+    // A ends, and the collector loses track of B; B's process still runs.
+    _ = tracker.update(table: after, sessions: [], at: at(2))
+    #expect(tracker.update(table: after, sessions: [], at: at(63)).isEmpty)
+}
+
+@Test func aLeftoverIsNamedAsItIsNow() {
+    var tracker = LeftoverTracker()
+    _ = tracker.update(table: table(), sessions: [session], at: at(0))
+    // `sh -c` replaced itself with the server it started.
+    var after = table(child: 1)
+    after.removeLast()
+    after.append(ProcessEntry(pid: 101, ppid: 1, startedAt: 11, name: "postgres"))
+    _ = tracker.update(table: after, sessions: [session], at: at(1))
+    #expect(tracker.update(table: after, sessions: [session], at: at(62)).first?.name == "postgres")
+}

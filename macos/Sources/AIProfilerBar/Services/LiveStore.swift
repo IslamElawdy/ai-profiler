@@ -174,9 +174,15 @@ final class LiveStore {
     /// Ends leftover processes and their children, all at once, then asks
     /// for a snapshot so the list catches up.
     func end(_ leftovers: [Leftover]) {
+        // A session may have started below a leftover since it was listed.
+        let sessions = Set((snapshot?.sessions ?? []).compactMap { $0.state.isLive ? $0.measuredPid : nil })
         Task.detached {
             DispatchQueue.concurrentPerform(iterations: leftovers.count) { index in
-                _ = ProcessEnd.endTree(pid: leftovers[index].pid, startedAt: leftovers[index].startedAt)
+                _ = ProcessEnd.endTree(
+                    pid: leftovers[index].pid,
+                    startedAt: leftovers[index].startedAt,
+                    sparing: sessions
+                )
             }
             await MainActor.run { self.collector?.refresh() }
         }
