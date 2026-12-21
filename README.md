@@ -6,7 +6,6 @@
   <img src="https://img.shields.io/badge/macOS-14%2B%20%C2%B7%20Apple%20Silicon-555555?logo=apple" alt="macOS 14 or later on Apple Silicon">
   <img src="https://img.shields.io/badge/node-%E2%89%A5%2022-555555?logo=nodedotjs" alt="Node.js 22 or later">
   <a href="LICENSE"><img src="https://img.shields.io/github/license/IslamElawdy/ai-profiler?color=555555" alt="MIT license"></a>
-  <a href="https://github.com/IslamElawdy/ai-profiler/stargazers"><img src="https://img.shields.io/github/stars/IslamElawdy/ai-profiler?style=flat&color=EF9F27" alt="GitHub stars"></a>
   <a href="https://github.com/IslamElawdy/ai-profiler/commits/main"><img src="https://img.shields.io/github/last-commit/IslamElawdy/ai-profiler?color=555555" alt="Last commit"></a>
 </p>
 
